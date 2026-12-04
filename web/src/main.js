@@ -1,0 +1,15 @@
+import { createApp } from 'vue'
+import 'element-plus/es/components/button/style/css'
+import 'element-plus/es/components/popover/style/css'
+import 'element-plus/es/components/select/style/css'
+import 'element-plus/es/components/input/style/css'
+import 'element-plus/es/components/radio/style/css'
+import 'element-plus/es/components/radio-group/style/css'
+import 'element-plus/es/components/radio-button/style/css'
+import 'element-plus/theme-chalk/dark/css-vars.css'
+import './styles/global.css'
+import App from './App.vue'
+import router from './router'
+import './composables/useAppearance'
+
+createApp(App).use(router).mount('#app')

@@ -1,0 +1,82 @@
+:root[data-theme='manual'] {
+  --color-bg: #f0f4f8;
+  --color-surface: #fcfdff;
+  --color-text: #17263b;
+  --color-muted: #4e6076;
+  --color-accent: #21569b;
+  --color-accent-soft: #e2ebf7;
+  --color-border: #cfd9e7;
+  --color-image-placeholder: #c9d7e6;
+  --color-header: var(--color-surface);
+  --color-code-bg: #17263b;
+  --color-code-text: #eef4fc;
+  --radius-card: 6px;
+  --radius-brand: 5px;
+}
+
+:root[data-theme='magazine'] {
+  --color-bg: #fcf7ee;
+  --color-surface: #fffbf5;
+  --color-text: #302721;
+  --color-muted: #67584d;
+  --color-accent: #943f2e;
+  --color-accent-soft: #f1e2d8;
+  --color-border: #e5d7ca;
+  --color-image-placeholder: #a17661;
+  --color-on-accent: #fffaf3;
+  --radius-card: 4px;
+  --radius-brand: 50%;
+}
+:root[data-color-mode='dark'] {
+  --color-bg: #191e1a;
+  --color-surface: #242a25;
+  --color-text: #edf1eb;
+  --color-muted: #b0b9b0;
+  --color-accent: #9bcaa5;
+  --color-accent-soft: #2d3b30;
+  --color-border: #414b41;
+  --color-image-placeholder: #313c32;
+  --color-on-accent: #172019;
+  --color-header: #1e241f;
+  --color-code-bg: #151a16;
+  --color-code-text: #e7ece6;
+  --el-color-primary: var(--color-accent);
+  --el-color-primary-light-3: color-mix(in srgb, var(--color-accent) 72%, white);
+  --el-color-primary-light-5: color-mix(in srgb, var(--color-accent) 52%, white);
+  --el-color-primary-light-7: color-mix(in srgb, var(--color-accent) 32%, white);
+  --el-color-primary-light-8: color-mix(in srgb, var(--color-accent) 22%, white);
+  --el-color-primary-light-9: var(--color-accent-soft);
+  --el-color-primary-dark-2: color-mix(in srgb, var(--color-accent) 82%, black);
+  color-scheme: dark;
+}
+
+:root[data-color-mode='dark'][data-theme='manual'] {
+  --color-bg: #171d26;
+  --color-surface: #222b38;
+  --color-text: #ebf0f8;
+  --color-muted: #b2c0d1;
+  --color-accent: #a0c5ff;
+  --color-accent-soft: #31445e;
+  --color-border: #425169;
+  --color-image-placeholder: #29374a;
+  --color-on-accent: #152237;
+  --color-header: #1d2531;
+  --color-code-bg: #121923;
+  --color-code-text: #e6eef9;
+}
+
+:root[data-color-mode='dark'][data-theme='magazine'] {
+  --color-bg: #211b19;
+  --color-surface: #2b2421;
+  --color-text: #f1e9e2;
+  --color-muted: #c8b6aa;
+  --color-accent: #efa38d;
+  --color-accent-soft: #45312a;
+  --color-border: #4b3b34;
+  --color-image-placeholder: #49352d;
+  --color-on-accent: #291a16;
+  --color-header: #261f1c;
+  --color-code-bg: #191413;
+  --color-code-text: #f1e9e2;
+}
+

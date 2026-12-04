@@ -1,0 +1,154 @@
+@import './themes.css';
+
+@font-face {
+  font-family: 'Nunito Variable';
+  src: url('../assets/fonts/nunito-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 200 1000;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122;
+}
+
+/* GenSenRounded 2.100 TC, subset to the characters used by this demo. */
+@font-face {
+  font-family: 'GenSen Rounded';
+  src: url('../assets/fonts/gensen-rounded-regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'GenSen Rounded';
+  src: url('../assets/fonts/gensen-rounded-bold.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --font-ui: 'Nunito Variable', 'GenSen Rounded', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-heading: var(--font-ui);
+  --font-code: 'IBM Plex Mono', 'Cascadia Mono', Consolas, monospace;
+  --font-ui-rounded: 'Nunito Variable', 'GenSen Rounded', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-ui-sans: Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-ui-serif: Georgia, 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', STSong, SimSun, serif;
+
+  --color-bg: #f8f7f2;
+  --color-surface: #fffdf8;
+  --color-text: #222b24;
+  --color-muted: #596359;
+  --color-accent: #2e553f;
+  --color-accent-soft: #e8eee6;
+  --color-border: #dfdfd5;
+  --color-image-placeholder: #dbe0d1;
+  --color-on-accent: #fff;
+  --color-header: var(--color-bg);
+  --color-code-bg: var(--color-accent-soft);
+  --color-code-text: var(--color-text);
+  --radius-card: 10px;
+  --radius-brand: 9px;
+  --el-color-primary: var(--color-accent);
+  --el-color-primary-light-3: color-mix(in srgb, var(--color-accent) 72%, white);
+  --el-color-primary-light-5: color-mix(in srgb, var(--color-accent) 52%, white);
+  --el-color-primary-light-7: color-mix(in srgb, var(--color-accent) 32%, white);
+  --el-color-primary-light-8: color-mix(in srgb, var(--color-accent) 22%, white);
+  --el-color-primary-light-9: var(--color-accent-soft);
+  --el-color-primary-dark-2: color-mix(in srgb, var(--color-accent) 82%, black);
+  --el-text-color-primary: var(--color-text);
+  --el-text-color-regular: var(--color-text);
+  --el-border-color: var(--color-border);
+  --el-border-color-light: var(--color-border);
+  --el-bg-color: var(--color-surface);
+  --el-bg-color-overlay: var(--color-surface);
+  --el-fill-color-blank: var(--color-surface);
+  --el-fill-color-light: var(--color-accent-soft);
+  color-scheme: light;
+}
+
+:root[data-font='sans'] { --font-ui: var(--font-ui-sans); --font-heading: var(--font-ui-sans); }
+:root[data-font='serif'] { --font-ui: var(--font-ui-serif); --font-heading: var(--font-ui-serif); }
+:root[data-font='rounded'] { --font-ui: var(--font-ui-rounded); --font-heading: var(--font-ui-rounded); }
+
+
+*, *::before, *::after { box-sizing: border-box; }
+body, h1, h2, h3, p, ul, ol { margin: 0; }
+body {
+  color: var(--color-text);
+  background: var(--color-bg);
+  font-family: var(--font-ui);
+  line-height: 1.65;
+}
+html { background: var(--color-bg); }
+h1, h2, h3 { font-family: var(--font-heading); line-height: 1.26; }
+a { color: inherit; text-decoration: none; }
+img { display: block; width: 100%; }
+button:not(.el-button), input, select, textarea { font: inherit; color: inherit; }
+svg { flex-shrink: 0; }
+:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 4px; }
+
+.container { width: min(1152px, calc(100% - 80px)); margin-inline: auto; }
+.text-link { display: inline-flex; align-items: center; gap: 7px; color: var(--color-accent); font-size: 14px; font-weight: 650; }
+.text-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+.post-list { padding: 0; border-top: 1px solid var(--color-border); list-style: none; }
+.page-heading { padding-block: 54px 26px; margin-bottom: 24px; border-bottom: 1px solid var(--color-border); }
+.page-heading h1 { font-size: clamp(36px, 5vw, 60px); letter-spacing: .035em; text-wrap: balance; }
+.page-heading p { margin-top: 11px; color: var(--color-muted); font-size: 16px; }
+
+.appearance-trigger.el-button {
+  justify-self: end;
+  height: 37px;
+  padding-inline: 11px;
+  border-color: var(--color-border);
+  border-radius: 7px;
+  color: var(--color-accent);
+  background: var(--color-surface);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 650;
+}
+.appearance-trigger.el-button:hover,
+.appearance-trigger.el-button:focus-visible {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+  background: var(--color-surface);
+}
+.appearance-popover.el-popper {
+  max-width: min(344px, calc(100vw - 24px));
+  border-color: var(--color-border);
+  border-radius: 14px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: var(--font-ui);
+  box-shadow: 0 14px 36px rgb(20 27 21 / 14%);
+}
+.appearance-popover.el-popper .el-popper__arrow::before {
+  border-color: var(--color-border);
+  background: var(--color-surface);
+}
+.appearance-panel { display: grid; gap: 18px; font-family: var(--font-ui); }
+.appearance-heading h2 { font-size: 18px; }
+.appearance-heading p { margin-top: 2px; color: var(--color-muted); font-size: 13px; }
+.appearance-field { display: grid; gap: 9px; }
+.appearance-field h3 { font-family: var(--font-ui); font-size: 13px; font-weight: 700; }
+.appearance-theme-options { display: flex; width: 100%; }
+.appearance-theme-options .el-radio-button { flex: 1; }
+.appearance-theme-options .el-radio-button { --el-radio-button-checked-text-color: var(--color-on-accent); }
+.appearance-theme-options .el-radio-button__inner { width: 100%; padding-inline: 8px; }
+.appearance-color-options { display: flex; width: 100%; }
+.appearance-color-options .el-radio-button { flex: 1; }
+.appearance-color-options .el-radio-button__inner { width: 100%; }
+.appearance-field .el-select { width: 100%; }
+.appearance-field .el-select__wrapper,
+.appearance-field .el-radio-button__inner {
+  font-family: var(--font-ui);
+}
+
+@media (max-width: 900px) {
+  .container { width: calc(100% - 48px); }
+}
+@media (max-width: 680px) {
+  .container { width: calc(100% - 36px); }
+  .appearance-trigger.el-button { grid-column: 2; grid-row: 1; height: 34px; }
+  .page-heading { padding-block: 32px 19px; margin-bottom: 18px; }
+}

@@ -1,0 +1,32 @@
+export const sampleArticles = [
+  {
+    slug: 'weekend-notes',
+    title: '周末整理计划',
+    category: '随笔',
+    date: '2026-11-30',
+    status: 'draft',
+    excerpt: '给笔记、项目文件和日常记录各留一个位置。',
+    heading: '从桌面开始',
+    paragraph: '把常用资料放在容易找到的地方。每次整理一个目录，顺手删掉已经用完的临时文件。',
+  },
+  {
+    slug: 'a-place-for-each-page',
+    title: '给 Vue 项目留一个清晰的入口',
+    category: '技术',
+    date: '2026-11-28',
+    status: 'published',
+    excerpt: '从路由和页面结构开始，给还在生长的项目留出扩展空间。',
+    heading: '先给每个页面一个地址',
+    paragraph: '首页是读者进来的地方，归档用来找旧文章，导航页则收纳其他入口。',
+  },
+  {
+    slug: 'notes-on-a-small-habit',
+    title: '把笔记写得小一点',
+    category: '随笔',
+    date: '2026-11-19',
+    status: 'published',
+    excerpt: '从一段值得记住的话开始，给平常的想法找一个落脚处。',
+    heading: '从一个念头开始',
+    paragraph: '读完一篇长文，有时真正留下的只是一句话。把它抄下来，再加上我为什么停在那一行，就已经是一条笔记了。',
+  },
+]

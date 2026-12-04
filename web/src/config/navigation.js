@@ -1,0 +1,42 @@
+import { BookOpen, FileText, FolderOpen } from '@lucide/vue'
+
+const images = `${import.meta.env.BASE_URL}images`
+
+export const moduleGroups = [
+  {
+    title: '公共内容',
+    entries: [
+      {
+        id: 'blog',
+        name: '博客文章',
+        description: '浏览技术笔记、阅读随笔和生活记录。',
+        icon: BookOpen,
+        cover: `${images}/coding-desk.jpg`,
+        to: { name: 'posts' },
+        featured: true,
+        showOnHome: true,
+      },
+    ],
+  },
+  {
+    title: '个人工具',
+    entries: [
+      {
+        id: 'docs',
+        name: '个人文档',
+        description: '集中整理读书笔记、项目资料和常用文档。',
+        icon: FileText,
+        cover: `${images}/notebook.jpg`,
+        showOnHome: true,
+      },
+      {
+        id: 'files',
+        name: '个人文件',
+        description: '浏览和归档自己的文件。',
+        icon: FolderOpen,
+        cover: `${images}/forest.jpg`,
+        showOnHome: true,
+      },
+    ],
+  },
+]
