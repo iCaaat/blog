@@ -1,0 +1,163 @@
+<script setup>
+import { ArrowUpRight, Library, Plus, Search } from '@lucide/vue'
+import { ElButton, ElDialog, ElInput, ElMessage } from 'element-plus'
+import 'element-plus/es/components/dialog/style/css'
+import 'element-plus/es/components/message/style/css'
+import { computed, ref, watch } from 'vue'
+import { onBeforeRouteLeave, RouterLink, useRouter, useRoute } from 'vue-router'
+import { adminSession } from '../admin/adminSession'
+import ToolResourceEditor from './ToolResourceEditor.vue'
+import { adminResources } from './resourcesApi.js'
+
+const router = useRouter()
+const route = useRoute()
+const entries = ref([])
+const loading = ref(false)
+const error = ref('')
+const attempt = ref(0)
+const search = ref('')
+const edit = ref(null)
+const editorOpen = ref(false)
+const editorBusy = ref(false)
+const updating = ref(null)
+const categories = computed(() => [...new Set(entries.value.map((item) => item.category))])
+const matches = computed(() => {
+  const query = search.value.trim().toLowerCase()
+  return entries.value.filter((item) => [item.name, item.category, item.description, item.platforms]
+    .some((text) => text.toLowerCase().includes(query)))
+})
+
+function report(failure) {
+  if (failure.status === 401) {
+    adminSession.clear()
+    router.replace({ name: 'admin-login', query: { redirect: route.fullPath } })
+  }
+  return failure.message || '操作失败，请重试'
+}
+
+watch(attempt, async (_, __, onCleanup) => {
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  loading.value = true
+  error.value = ''
+  try {
+    const result = await adminResources.list(controller.signal)
+    if (!controller.signal.aborted) entries.value = result
+  } catch (failure) {
+    if (!controller.signal.aborted) error.value = report(failure)
+  } finally {
+    if (!controller.signal.aborted) loading.value = false
+  }
+}, { immediate: true })
+
+function openEditor(item = null) {
+  edit.value = item
+  editorOpen.value = true
+}
+
+function updateEntry(item) {
+  entries.value = [...entries.value.filter(({ id }) => id !== item.id), item]
+    .sort((a, b) => a.category.localeCompare(b.category, 'zh-CN') || a.name.localeCompare(b.name, 'zh-CN'))
+}
+
+function onSaved(item) {
+  updateEntry(item)
+  editorOpen.value = false
+  ElMessage.success(item.visible ? '公开条目已更新' : '已保存，可在列表中显示条目')
+}
+
+async function toggle(item) {
+  if (updating.value) return
+  updating.value = item.id
+  try {
+    updateEntry(await adminResources.setVisible(item.id, !item.visible))
+    ElMessage.success(item.visible ? '条目已隐藏' : '条目已显示')
+  } catch (failure) {
+    ElMessage.error(report(failure))
+  } finally {
+    updating.value = null
+  }
+}
+
+onBeforeRouteLeave(() => !editorBusy.value)
+</script>
+
+<template>
+  <div class="resources-admin">
+    <header class="resources-heading">
+      <div>
+        <h1>工具收藏</h1>
+        <RouterLink class="text-link" :to="{ name: 'resources' }">
+          查看公开页 <ArrowUpRight :size="15" aria-hidden="true" />
+        </RouterLink>
+      </div>
+      <ElButton type="primary" :disabled="loading || Boolean(error)" @click="openEditor()">
+        <Plus :size="16" aria-hidden="true" /> 新增工具
+      </ElButton>
+    </header>
+
+    <section class="resource-panel" aria-label="收藏条目">
+      <div class="resource-toolbar">
+        <ElInput v-model="search" type="search" clearable aria-label="搜索收藏"
+          placeholder="搜索名称、分类或平台">
+          <template #prefix><Search :size="16" aria-hidden="true" /></template>
+        </ElInput>
+        <span v-if="!loading && !error" role="status">{{ matches.length }} 个条目</span>
+      </div>
+      <div v-if="loading" class="resource-state" role="status">正在读取收藏…</div>
+      <div v-else-if="error" class="resource-state">
+        <p role="alert">{{ error }}</p>
+        <ElButton @click="attempt += 1">重试</ElButton>
+      </div>
+      <ul v-else-if="matches.length" class="resource-list">
+        <li v-for="item in matches" :key="item.id">
+          <div class="resource-copy">
+            <h2>{{ item.name }}</h2>
+            <p>{{ item.category }} · {{ item.type === 'SOFTWARE' ? '软件' : '网页' }} · {{ item.visible ? '已显示' : '已隐藏' }}</p>
+            <p v-if="item.installer">安装包 {{ item.installer.name }} · {{ item.installer.visibility === 'PUBLIC' ? '公开' : '私有' }}</p>
+          </div>
+          <div class="row-actions">
+            <ElButton size="small" :disabled="Boolean(updating)" :aria-label="'编辑 ' + item.name" @click="openEditor(item)">编辑</ElButton>
+            <ElButton size="small" :loading="updating === item.id" :disabled="Boolean(updating)"
+              :aria-label="(item.visible ? '隐藏 ' : '显示 ') + item.name" @click="toggle(item)">
+              {{ item.visible ? '隐藏' : '显示' }}
+            </ElButton>
+          </div>
+        </li>
+      </ul>
+      <div v-else class="resource-state">
+        <Library :size="23" aria-hidden="true" />
+        <p>{{ search.trim() ? '没有找到匹配的条目' : '暂时没有收藏条目' }}</p>
+        <ElButton v-if="search.trim()" size="small" @click="search = ''">清除搜索</ElButton>
+      </div>
+    </section>
+
+    <ElDialog v-model="editorOpen" append-to-body destroy-on-close :title="edit ? '编辑工具' : '新增工具'"
+      width="min(640px, calc(100% - 28px))" top="5vh" :show-close="!editorBusy"
+      :close-on-click-modal="false" :close-on-press-escape="!editorBusy">
+      <ToolResourceEditor v-if="editorOpen" v-model:busy="editorBusy" :item="edit" :categories="categories"
+        @saved="onSaved" @changed="updateEntry" @cancel="editorOpen = false" />
+    </ElDialog>
+  </div>
+</template>
+
+<style scoped>
+.resources-heading, .resource-toolbar, .resource-list li, .row-actions { display: flex; align-items: center; gap: 12px; }
+.resources-heading { justify-content: space-between; margin-bottom: 20px; }
+.resources-heading h1 { font-size: clamp(29px, 4vw, 42px); }
+.resources-heading :deep(.el-button span) { gap: 5px; }
+.resource-panel { border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface); }
+.resource-toolbar { flex-wrap: wrap; padding: 14px 16px; color: var(--color-muted); font-size: 13px; }
+.resource-toolbar .el-input { width: min(310px, 100%); }
+.resource-list { list-style: none; padding: 0; margin: 0; }
+.resource-list li { justify-content: space-between; border-top: 1px solid var(--color-border); padding: 13px 16px; }
+.resource-copy { min-width: 0; overflow-wrap: anywhere; }
+.resource-copy h2 { font-size: 17px; }
+.resource-copy p { color: var(--color-muted); font-size: 13px; }
+.row-actions { flex-shrink: 0; gap: 6px; }
+.row-actions :deep(.el-button) { margin: 0; }
+.resource-state { display: grid; padding: 40px 12px; gap: 9px; justify-items: center; text-align: center; color: var(--color-muted); }
+@media (max-width: 400px) {
+  .resource-list li { align-items: start; flex-direction: column; gap: 7px; }
+}
+</style>

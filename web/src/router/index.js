@@ -47,6 +47,12 @@ const router = createRouter({
           component: () => import('../features/files/AdminFilesView.vue'),
           meta: { title: '个人文件管理' },
         },
+        {
+          path: 'resources',
+          name: 'admin-resources',
+          component: () => import('../features/resources/AdminResourcesView.vue'),
+          meta: { title: '工具收藏管理' },
+        },
       ],
     },
     {

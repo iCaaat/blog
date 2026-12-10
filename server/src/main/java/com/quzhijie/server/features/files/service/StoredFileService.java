@@ -25,6 +25,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.NoSuchFileException;
 import java.util.UUID;
+import java.util.Collection;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -127,6 +131,13 @@ public class StoredFileService {
                 .eq(publicOnly, StoredFile::getVisibility, FileVisibility.PUBLIC.name()));
         if (file == null) throw notFound();
         return file;
+    }
+
+    public Map<String, StoredFile> findActive(Collection<String> ids) {
+        if (ids.isEmpty()) return Map.of();
+        return files.selectList(Wrappers.<StoredFile>lambdaQuery()
+                        .in(StoredFile::getId, ids).eq(StoredFile::getState, ACTIVE))
+                .stream().collect(Collectors.toMap(StoredFile::getId, Function.identity()));
     }
 
     public StoredFile rename(String id, String name) {
