@@ -1,0 +1,85 @@
+# 博客 MySQL 初始化
+
+本目录保存由 `project_admin` 建立的项目数据库对象和项目账号脚本。root 对 `project_admin` 的授权由 DBA 在数据库外手动执行，不放入项目 SQL 文件。当前开发环境使用单一 `blog` 账号连接项目数据库。脚本适用于 MySQL 8.0.46，文章正文使用 Markdown，字符集使用 utf8mb4。
+
+## 目录结构
+
+```text
+database/
+├── admin/                 项目数据库和项目账号
+├── tables/                每张表一个同名 SQL 文件
+├── verify/                项目账号连接和权限验证
+└── README.md              执行顺序与数据库约定
+```
+
+新增表时，将建表语句放入 `tables/<表名>.sql`。账号和项目内授权放在 `admin/`。接入后端并采用 Flyway 后，持续演进的版本迁移放到服务端 Flyway 目录，避免与首次初始化脚本混用。
+
+## 账号权限模型
+
+`project_admin` 用于初始化项目数据库和项目账号。`blog` 是当前开发阶段唯一的项目账号，同时用于后端连接、建表、数据库迁移和数据管理。
+
+`project_admin` 和 `blog` 的职责不同。`project_admin` 负责实例级初始化，`blog` 只拥有 `blog.*` 范围内的权限。不要将 `blog` 授予全局权限。
+
+后续增加数据库时，仍由 `project_admin` 创建并为 `blog` 账号授予对应数据库范围的权限。
+
+## 执行前检查
+
+先确认连接身份、实例版本和权限。
+
+```sql
+SELECT VERSION(), CURRENT_USER();
+SHOW GRANTS FOR CURRENT_USER;
+SHOW DATABASES;
+```
+
+执行初始化前，root/DBA 应在数据库外为 `project_admin` 完成所需授权。脚本执行顺序如下。
+
+| 顺序 | 文件 | 内容 |
+| --- | --- | --- |
+| 1 | `admin/00_创建项目数据库.sql` | 创建 `blog` 数据库 |
+| 2 | `admin/01_创建项目用户.sql` | 创建 `blog` 并授予 `blog.*` 权限 |
+| 3 | `tables/admin_users.sql` | 创建管理员账号表 |
+| 4 | `tables/posts.sql` | 创建文章表、索引和约束 |
+| 5 | `tables/file_folders.sql` | 创建文件目录表 |
+| 6 | `tables/stored_files.sql` | 创建文件元数据表，引用文件目录表 |
+| 7 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
+
+第 1、2 步由初始化账号执行。后续建表和校验使用 `blog`。为已有库增加文件功能时，按第 5、6 步依次执行即可。
+
+开发脚本中的 `blog` 密码按当前约定写为 `Blog_dev*128`。生产环境必须通过环境变量、密钥管理设施或部署平台注入密码，不要复用开发密码。
+
+账号 Host 当前使用 `localhost`，适用于 Spring Boot 与 MySQL 部署在同一台服务器的场景。后端在其他服务器或容器中运行时，按 MySQL 实际看到的来源地址调整账号 Host，并通过网络白名单或安全组限制连接来源。
+
+## 项目账号职责
+
+- `project_admin` 用于一次性初始化数据库和项目账号。
+- `blog` 是当前唯一项目账号，拥有 `blog.*` 的全部权限，用于后端连接和数据库管理。
+
+后台登录账号存放在 `admin_users` 表中，MySQL 连接继续使用 `blog`。管理员通过数据库单独初始化，密码保存为 BCrypt 哈希。初始化 SQL 只负责表结构。
+
+## posts 表
+
+- `id` 是内部自增主键。
+- `slug` 是唯一的对外链接标识。应用负责校验它只包含小写英文、数字和连字符。
+- `title`、`category` 和 `excerpt` 用于列表展示。`category` 首版作为文本保存。
+- `body_markdown` 保存全文。`cover_url` 和 `cover_alt` 为可选封面地址及替代文字。
+- `status` 取 `draft` 或 `published`。草稿不设置 `published_at`，已发布文章必须设置发布时间。公开接口必须过滤 `status = 'published'`。
+- 时间字段按 UTC 解释。Spring JDBC 会话应设置 `time_zone = '+00:00'`。
+
+首页最近文章查询示例。
+
+```sql
+SELECT slug, title, category, excerpt, cover_url, cover_alt, published_at
+FROM blog.posts
+WHERE status = 'published'
+ORDER BY published_at DESC, id DESC
+LIMIT 2;
+```
+
+## 文件存储
+
+文件模块的接口、配置和联调说明见 [文件管理后端](../server/src/main/java/com/quzhijie/server/features/files/README.md)。
+
+## 执行注意事项
+
+MySQL DDL 隐式提交。若某一步失败，先检查已经创建的账号、数据库和表，再从未完成的步骤继续。不要直接删除或重建已存在的对象。

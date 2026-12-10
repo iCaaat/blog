@@ -1,0 +1,11 @@
+spring:
+  datasource:
+    url: ${BLOG_DB_URL:jdbc:mysql://127.0.0.1:3307/blog?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&connectionTimeZone=UTC}
+    username: ${BLOG_DB_USERNAME:blog}
+    password: ${BLOG_DB_PASSWORD:Blog_dev*128}
+    hikari:
+      maximum-pool-size: ${BLOG_DB_POOL_SIZE:10}
+      minimum-idle: 2
+      connection-timeout: 30000
+  flyway:
+    enabled: false

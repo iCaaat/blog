@@ -1,14 +1,27 @@
 <script setup>
-import { ArrowUpRight, BookOpen, FileText, LogIn, SquarePen } from '@lucide/vue'
+import { ArrowUpRight, BookOpen, FileText, Folder, LogOut, SquarePen } from '@lucide/vue'
+import { ElMessage } from 'element-plus'
+import 'element-plus/es/components/message/style/css'
 import { RouterLink, RouterView } from 'vue-router'
 import AppearanceSettings from '../appearance/AppearanceSettings.vue'
-import { sampleArticles } from './sampleArticles'
+import { adminSession } from './adminSession'
+import { useRouter } from 'vue-router'
 
 const links = [
   { label: '文章管理', name: 'admin-posts', icon: FileText },
-  { label: '编辑器预览', name: 'admin-editor', params: { slug: sampleArticles[0].slug }, icon: SquarePen },
-  { label: '登录页预览', name: 'admin-login', icon: LogIn },
+  { label: '新建文章', name: 'admin-editor', icon: SquarePen },
+  { label: '个人文件', name: 'admin-files', icon: Folder },
 ]
+const router = useRouter()
+async function logout() {
+  const navigation = await router.replace({ name: 'admin-login' })
+  if (navigation) return
+  try {
+    await adminSession.logout()
+  } catch {
+    ElMessage.warning('已退出本机登录，服务器会话撤销失败')
+  }
+}
 </script>
 
 <template>
@@ -21,6 +34,7 @@ const links = [
         </RouterLink>
         <div class="admin-header-actions">
           <RouterLink class="text-link" :to="{ name: 'home' }">返回博客 <ArrowUpRight :size="15" aria-hidden="true" /></RouterLink>
+          <button class="text-link logout-button" type="button" @click="logout"><LogOut :size="15" aria-hidden="true" /> 退出</button>
           <AppearanceSettings />
         </div>
       </div>
@@ -55,6 +69,7 @@ const links = [
   align-items: center;
   gap: 14px;
 }
+.logout-button { border: 0; padding: 0; background: transparent; font: inherit; cursor: pointer; }
 .admin-header-inner { justify-content: space-between; min-height: 70px; }
 .admin-brand { gap: 10px; font-size: 15px; font-weight: 750; white-space: nowrap; }
 .brand-icon {

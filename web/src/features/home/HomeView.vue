@@ -1,13 +1,23 @@
 <script setup>
+import { onMounted, onUnmounted, ref } from 'vue'
 import { ArrowRight, Compass } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 import ModuleCard from '../../components/ModuleCard.vue'
 import { moduleGroups } from '../../config/navigation'
 import PostRow from '../blog/components/PostRow.vue'
-import { posts } from '../blog/posts'
+import { fetchPosts } from '../../api/posts.js'
 
 const shortcuts = moduleGroups.flatMap(({ entries }) => entries.filter((entry) => entry.showOnHome))
-const recentPosts = posts.slice(0, 2)
+const recentPosts = ref([])
+const controller = new AbortController()
+onMounted(async () => {
+  try {
+    recentPosts.value = (await fetchPosts({ size: 2, signal: controller.signal })).records
+  } catch {
+    // The home navigation remains available when the article API is unavailable.
+  }
+})
+onUnmounted(() => controller.abort())
 const heroImage = `${import.meta.env.BASE_URL}images/mountain-lake.jpg`
 </script>
 

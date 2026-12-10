@@ -1,9 +1,33 @@
 <script setup>
 import { ArrowLeft, BookOpen, LockKeyhole, UserRound } from '@lucide/vue'
-import { ElButton, ElInput } from 'element-plus'
-import { RouterLink } from 'vue-router'
+import { ElButton, ElInput, ElAlert } from 'element-plus'
+import { useRoute, useRouter, RouterLink } from 'vue-router'
+import { ref } from 'vue'
+import { adminSession } from './adminSession'
 
 const cover = `${import.meta.env.BASE_URL}images/mountain-lake.jpg`
+const route = useRoute()
+const router = useRouter()
+const username = ref('')
+const password = ref('')
+const loading = ref(false)
+const errorMessage = ref('')
+
+async function login() {
+  if (loading.value || !username.value.trim() || !password.value) return
+  loading.value = true
+  errorMessage.value = ''
+  try {
+    await adminSession.login(username.value.trim(), password.value)
+    const requested = route.query.redirect
+    const destination = typeof requested === 'string' && requested.startsWith('/')
+      && !requested.startsWith('//') && router.resolve(requested).meta.requiresAdmin
+      ? requested : { name: 'admin-posts' }
+    await router.replace(destination)
+  } catch (error) {
+    errorMessage.value = error.message || '登录失败，请稍后重试'
+  } finally { loading.value = false }
+}
 </script>
 
 <template>
@@ -17,22 +41,23 @@ const cover = `${import.meta.env.BASE_URL}images/mountain-lake.jpg`
         <section class="login-details" aria-labelledby="login-heading">
           <span class="login-icon"><BookOpen :size="23" aria-hidden="true" /></span>
           <h1 id="login-heading">管理区登录</h1>
-          <p class="login-note">仅供界面预览</p>
+          <p class="login-note">登录后进入文章管理和其他私人模块</p>
 
           <div class="login-fields">
             <label>
               <span>账号</span>
-              <ElInput placeholder="输入账号" readonly>
+              <ElInput v-model="username" placeholder="输入账号" autocomplete="username" @keyup.enter="login">
                 <template #prefix><UserRound :size="16" aria-hidden="true" /></template>
               </ElInput>
             </label>
             <label>
               <span>密码</span>
-              <ElInput type="password" placeholder="输入密码" readonly>
+              <ElInput v-model="password" type="password" placeholder="输入密码" autocomplete="current-password" show-password @keyup.enter="login">
                 <template #prefix><LockKeyhole :size="16" aria-hidden="true" /></template>
               </ElInput>
             </label>
-            <ElButton type="primary" disabled>登录</ElButton>
+            <ElAlert v-if="errorMessage" type="error" :title="errorMessage" :closable="false" />
+            <ElButton type="primary" :loading="loading" :disabled="!username || !password" @click="login">登录</ElButton>
           </div>
         </section>
         <div class="login-cover">

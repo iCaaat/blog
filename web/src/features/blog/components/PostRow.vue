@@ -8,7 +8,7 @@ defineProps({ post: { type: Object, required: true } })
 <template>
   <li>
     <RouterLink class="post-row" :to="{ name: 'post', params: { slug: post.slug } }">
-      <time :datetime="post.date">{{ post.date.replaceAll('-', '.') }}</time>
+      <time :datetime="post.publishedAt ?? post.date">{{ (post.publishedAt ?? post.date).slice(0, 10).replaceAll('-', '.') }}</time>
       <div>
         <div class="post-row-title">{{ post.title }}</div>
         <p>{{ post.excerpt }}</p>

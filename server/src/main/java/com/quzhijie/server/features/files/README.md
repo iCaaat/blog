@@ -1,0 +1,50 @@
+# 文件管理后端
+
+使用 `blog` 先执行 `database/tables/file_folders.sql`，再执行 `database/tables/stored_files.sql`。MySQL 保存目录及文件元数据，文件内容保存在 `FileStorage` 的本地实现中。逻辑目录、显示名称和文件 ID 与磁盘存储标识各自独立。
+
+## 配置
+
+由 `application.yaml` 加载 `application-storage.yaml`。相对存储路径以 Java 进程工作目录为准。
+
+| 环境变量 | 默认值 | 用途 |
+| --- | --- | --- |
+| `BLOG_STORAGE_ROOT` | `./data/files` | 文件内容目录 |
+| `BLOG_MAX_FILE_SIZE` | `512MB` | 普通文件上传上限 |
+| `BLOG_MAX_IMAGE_SIZE` | `10MB` | 文章图片上传及图片预览验证的大小上限 |
+| `BLOG_MAX_REQUEST_SIZE` | `520MB` | Multipart 请求总大小上限 |
+
+## 管理接口
+
+以下路径以 `/api/admin` 开头，要求 `Authorization: Bearer <accessToken>` 与管理员角色。
+
+| 方法 | 路径 | 参数或请求体 |
+| --- | --- | --- |
+| GET | `/file-folders` | `parentId` 可省略，默认列出根目录下的文件夹 |
+| POST | `/file-folders` | JSON，`name` 和可选的 `parentId` |
+| GET | `/files` | 当前目录的文件。支持 `folderId`、`q`、`purpose`、`page`、`size`，默认从根目录第 1 页开始，每页 20 条 |
+| POST | `/files` | Multipart，`file` 必填，可带 `folderId`、`purpose` |
+| GET | `/files/{id}` | 文件元数据、SHA-256 和可用的下载或预览链接 |
+| PATCH | `/files/{id}/name` | JSON，`name` |
+| PATCH | `/files/{id}/folder` | JSON，`folderId` 为目标目录 ID，传 `null` 移至根目录 |
+| PATCH | `/files/{id}/visibility` | JSON，`visibility` 为 `PUBLIC` 或 `PRIVATE` |
+| DELETE | `/files/{id}` | 删除文件。同一 ID 可安全重试 |
+| GET、HEAD | `/files/{id}/download` | 附件下载，保留中文文件名 |
+| GET、HEAD | `/files/{id}/preview` | 通过校验的 PNG、JPEG、GIF 在浏览器内显示 |
+
+`purpose` 默认是 `GENERAL`，另有 `ARTICLE_IMAGE`、`ARTICLE_ATTACHMENT`、`SOFTWARE`、`DOCUMENT`。图片校验依据实际内容。普通文件及安装包以附件方式下载。
+
+## 公开访问
+
+新文件为 `PRIVATE`。设为 `PUBLIC` 后，可通过 `GET /api/files/{id}/download` 下载，支持的位图还可嵌入 `/api/files/{id}/preview`。两条路径都支持 `HEAD`。文件转回私有后，公开接口返回 404。其他业务应保存文件 ID，并按需使用相应的接口 URL。
+
+下载会流式读取磁盘文件。单段字节范围（例如 `Range: bytes=0-1023`）返回 206，无法满足的范围返回 416。接口当前用 `Cache-Control: no-store`，便于及时反映可见性变化。
+
+## 文章正文图片
+
+编辑器上传使用 `ARTICLE_IMAGE`，正文以 `![图片](article-image:<文件 ID>)` 保存引用。后台预览通过管理员接口读取。公开文章通过 `GET /api/posts/{slug}/images/{id}` 加载对应图片，服务端同时校验文章已发布、正文包含图片引用及文件用途。撤回文章或移除引用后，对应的文章图片地址返回 404。发布和保存公开修改时会检查引用的文件是否可用于文章。
+
+## 文件状态
+
+上传先建立 `UPLOADING` 元数据，写入磁盘并完成校验后转为 `ACTIVE`。删除先转为 `DELETING`，磁盘清理成功后移除记录。列表、详情和内容接口只返回 `ACTIVE` 文件。
+
+磁盘清理失败时，可用同一文件 ID 重试删除。进程异常中止后若残留 `UPLOADING` 记录或 `.upload-*.tmp` 临时文件，须由管理员在确认上传已停止后清理，当前没有自动回收任务。

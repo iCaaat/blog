@@ -1,3 +1,24 @@
 spring:
   application:
     name: server
+  config:
+    import:
+      - optional:classpath:application-database.yaml
+      - optional:classpath:application-security.yaml
+      - optional:classpath:application-redis.yaml
+      - classpath:application-storage.yaml
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+
+server:
+  port: ${SERVER_PORT:8080}
+
+spring.mvc.problemdetails.enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

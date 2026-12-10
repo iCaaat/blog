@@ -3,7 +3,7 @@ import HomeView from '../features/home/HomeView.vue'
 import PostsView from '../features/blog/PostsView.vue'
 import PostView from '../features/blog/PostView.vue'
 import HubView from '../features/hub/HubView.vue'
-import { posts } from '../features/blog/posts'
+import { adminSession } from '../features/admin/adminSession.js'
 
 const router = createRouter({
   history: createWebHashHistory(import.meta.env.BASE_URL),
@@ -13,9 +13,21 @@ const router = createRouter({
     { path: '/posts/:slug', name: 'post', component: PostView, meta: { nav: 'posts' } },
     { path: '/hub', name: 'hub', component: HubView, meta: { nav: 'hub', title: '站点导航' } },
     {
+      path: '/resources',
+      name: 'resources',
+      component: () => import('../features/resources/ResourcesView.vue'),
+      meta: { nav: 'hub', title: '工具收藏' },
+    },
+    {
+      path: '/files',
+      name: 'files',
+      component: () => import('../features/files/FilesView.vue'),
+      meta: { nav: 'hub', title: '个人文件' },
+    },
+    {
       path: '/admin',
       component: () => import('../features/admin/AdminLayout.vue'),
-      meta: { layout: 'admin' },
+      meta: { layout: 'admin', requiresAdmin: true },
       children: [
         {
           path: '',
@@ -24,10 +36,16 @@ const router = createRouter({
           meta: { title: '文章管理' },
         },
         {
-          path: 'editor/:slug?',
+          path: 'editor/:id?',
           name: 'admin-editor',
           component: () => import('../features/admin/AdminEditorView.vue'),
           meta: { title: '文章编辑器' },
+        },
+        {
+          path: 'files',
+          name: 'admin-files',
+          component: () => import('../features/files/AdminFilesView.vue'),
+          meta: { title: '个人文件管理' },
         },
       ],
     },
@@ -49,10 +67,18 @@ const router = createRouter({
   },
 })
 
+router.beforeEach(async (to) => {
+  if (!to.meta.requiresAdmin) return true
+  try {
+    if (await adminSession.restore()) return true
+  } catch {
+    // The login page handles a new sign-in when the session cannot be restored.
+  }
+  return { name: 'admin-login', query: { redirect: to.fullPath } }
+})
+
 router.afterEach((route) => {
-  const title = route.name === 'post'
-    ? posts.find((post) => post.slug === route.params.slug)?.title ?? '文章未找到'
-    : route.meta.title
+  const title = route.name === 'post' ? '文章' : route.meta.title
   document.title = title ? `${title} · 山间来信` : '山间来信'
 })
 

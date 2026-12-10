@@ -1,4 +1,4 @@
-import { BookOpen, FileText, FolderOpen } from '@lucide/vue'
+import { BookOpen, FileText, FolderOpen, Library } from '@lucide/vue'
 
 const images = `${import.meta.env.BASE_URL}images`
 
@@ -15,6 +15,13 @@ export const moduleGroups = [
         to: { name: 'posts' },
         featured: true,
         showOnHome: true,
+      },
+      {
+        id: 'resources',
+        name: '工具收藏',
+        description: '按用途查找好用的软件和网页。',
+        icon: Library,
+        to: { name: 'resources' },
       },
     ],
   },
@@ -35,6 +42,7 @@ export const moduleGroups = [
         description: '浏览和归档自己的文件。',
         icon: FolderOpen,
         cover: `${images}/forest.jpg`,
+        to: { name: 'files' },
         showOnHome: true,
       },
     ],
