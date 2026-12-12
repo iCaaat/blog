@@ -1,5 +1,9 @@
 app:
+  auth:
+    # HTTPS reverse proxies can force the Secure attribute with BLOG_AUTH_SECURE_COOKIE=true.
+    secure-cookie: ${BLOG_AUTH_SECURE_COOKIE:false}
   jwt:
+    # Use a stable secret of at least 32 UTF-8 bytes to preserve signed sessions across restarts.
     secret: "${BLOG_JWT_SECRET:}"
     access-expiration-minutes: ${BLOG_JWT_ACCESS_MINUTES:15}
     refresh-expiration-days: ${BLOG_JWT_REFRESH_DAYS:7}

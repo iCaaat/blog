@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS blog.tool_resources (
     category VARCHAR(80) NOT NULL,
     description VARCHAR(500) NOT NULL,
     platforms VARCHAR(255) NOT NULL DEFAULT '',
+    version VARCHAR(80) DEFAULT NULL,
     website_url VARCHAR(1024) DEFAULT NULL,
     download_url VARCHAR(1024) DEFAULT NULL,
     installer_file_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,

@@ -8,6 +8,7 @@
 database/
 ├── admin/                 项目数据库和项目账号
 ├── tables/                每张表一个同名 SQL 文件
+├── migrations/            已有数据库的增量升级脚本
 ├── seed/                  可选的模块初始展示数据
 ├── verify/                项目账号连接和权限验证
 └── README.md              执行顺序与数据库约定
@@ -45,9 +46,17 @@ SHOW DATABASES;
 | 6 | `tables/stored_files.sql` | 创建文件元数据表，引用文件目录表 |
 | 7 | `tables/tool_resources.sql` | 创建工具收藏表，引用文件元数据表 |
 | 8 | `seed/01_工具收藏示例.sql` | 初始化工具收藏的六条示例，按需执行 |
-| 9 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
+| 9 | `tables/file_icons.sql` | 创建应用图标缓存表，引用文件元数据表 |
+| 10 | `tables/tool_resource_icons.sql` | 创建工具收藏的自定义图标表 |
+| 11 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
 
 第 1、2 步由初始化账号执行。后续建表和校验使用 `blog`。为已有库增加文件功能时，按第 5、6 步依次执行。已有文件功能的数据库接入工具收藏时，直接执行第 7 步，需迁入前台示例时执行第 8 步。
+
+已有文件功能的数据库接入 EXE 图标时，执行 `tables/file_icons.sql`。图标按文件 ID 缓存为 PNG，删除原文件的数据库记录时自动清理图标。
+
+已有工具收藏表的数据库，在启动读取版本号的后端前，以 `blog` 账号执行
+[`migrations/01_tool_resources_version.sql`](migrations/01_tool_resources_version.sql)。
+脚本可重复执行，已有条目的版本号默认为空。新数据库使用 `tables/tool_resources.sql` 建表即可。
 
 开发脚本中的 `blog` 密码按当前约定写为 `Blog_dev*128`。生产环境必须通过环境变量、密钥管理设施或部署平台注入密码，不要复用开发密码。
 
@@ -88,6 +97,7 @@ LIMIT 2;
 - 分类作为文本保存在 `tool_resources` 中。条目显示状态由 `visible` 控制，新条目默认隐藏。
 - 软件条目可通过 `installer_file_id` 关联一个安装包，文件存放目录由文件管理模块负责。文件删除后数据库自动解除关联，收藏条目继续保留。
 - 公开接口仅返回显示中的条目，关联文件处于公开且可用状态时才返回下载所需的文件 ID。隐藏条目后公开卡片消失，已分享的文件链接仍由文件的公开状态控制。
+- 既有数据库启用卡片图标时，先确认已执行 `tables/file_icons.sql`，再执行 `tables/tool_resource_icons.sql`。手动图标接受不超过 256 KB 的 PNG 或 JPEG，宽高各不超过 1024 像素，存为 64×64 PNG。手动图标优先于公开安装包的 EXE 图标。条目隐藏后，`GET /api/resources/{id}/icon` 返回 404。
 
 ## 执行注意事项
 

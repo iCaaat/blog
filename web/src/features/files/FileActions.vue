@@ -17,7 +17,7 @@ const actions = computed(() => [
   { id: 'download', label: '下载', icon: Download, fileOnly: true },
   { id: 'rename', label: '重命名', icon: Pencil },
   { id: 'move', label: '移动到…', icon: FolderInput },
-  ...(props.managed ? [
+  ...(props.managed && !props.folder ? [
     { id: 'visibility', label: props.isPublic ? '转为私有' : '设为公开', icon: props.isPublic ? Lock : Globe },
     ...(props.isPublic ? [{ id: 'copy', label: '复制公开下载链接', icon: Link }] : []),
   ] : []),

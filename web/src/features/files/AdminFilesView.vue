@@ -1,5 +1,5 @@
 <script setup>
-import { Download, File, FileCode, FileText, Folder, FolderOpen, FolderPlus, Image, LayoutGrid, List, Search, Upload } from '@lucide/vue'
+import { Download, FolderOpen, FolderPlus, LayoutGrid, List, Search, Upload } from '@lucide/vue'
 import { ElButton, ElDialog, ElInput, ElMessage, ElProgress } from 'element-plus'
 import 'element-plus/es/components/dialog/style/css'
 import 'element-plus/es/components/message/style/css'
@@ -11,14 +11,9 @@ import FileEntries from './FileEntries.vue'
 import FolderPicker from './FolderPicker.vue'
 import { adminFilesApi as api, publicDownloadUrl } from './adminFilesApi'
 import { adminSession } from '../admin/adminSession'
+import { useFileIcons } from './useFileIcons.js'
+import { fileTypes, formatFile, saveFileDownload } from './filePresentation.js'
 
-const fileTypes = {
-  markdown: { label: 'Markdown', icon: FileCode },
-  text: { label: '文本文档', icon: FileText },
-  pdf: { label: 'PDF 文档', icon: FileText },
-  image: { label: '图片', icon: Image },
-  file: { label: '文件', icon: File },
-}
 const viewModes = [
   { id: 'list', name: '列表', icon: List },
   { id: 'grid', name: '图标', icon: LayoutGrid },
@@ -27,15 +22,18 @@ const actionTitles = {
   create: '新建文件夹', rename: '重命名文件', move: '移动文件',
   visibility: '更改可见性', remove: '删除文件', copy: '公开下载链接',
 }
+const folderActionTitles = { rename: '重命名文件夹', move: '移动文件夹', remove: '删除空文件夹' }
 const root = { path: '', name: '根目录' }
 const validFolderId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
 const route = useRoute()
 const router = useRouter()
 const routeFolder = computed(() => route.query.folder ?? '')
+const requestedFolderId = computed(() => typeof routeFolder.value === 'string' ? routeFolder.value.split('/').at(-1) : '')
 const folders = ref([])
 const ancestors = ref([root])
 const folderId = computed(() => ancestors.value.at(-1).id ?? null)
 const foundFiles = ref([])
+const iconFor = useFileIcons(foundFiles)
 const total = ref(0)
 const pages = ref(0)
 const page = ref(1)
@@ -80,39 +78,18 @@ function report(error, fallback) {
   return error.status || !(error instanceof TypeError) ? error.message || fallback : fallback
 }
 
-function formatFile(file) {
-  const type = file.contentType
-  const kind = type.startsWith('image/') ? 'image'
-    : type === 'application/pdf' ? 'pdf'
-      : file.name.toLowerCase().endsWith('.md') ? 'markdown'
-        : type.startsWith('text/') ? 'text' : 'file'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let bytes = file.sizeBytes
-  let unit = 0
-  while (bytes >= 1024 && unit < units.length - 1) {
-    bytes /= 1024
-    unit += 1
-  }
-  return {
-    ...file, kind, size: `${Number(bytes.toFixed(unit ? 1 : 0))} ${units[unit]}`,
-    modified: file.updatedAt.slice(0, 10),
-    access: file.visibility === 'PUBLIC' ? '公开' : '私有',
-  }
-}
-
 async function readLocation(path, signal) {
   const ids = path === '' ? [] : typeof path === 'string' ? path.split('/') : ['']
   if (ids.some((id) => !validFolderId.test(id))) throw new Error('文件夹地址无效')
-  const trail = [root]
-  let children = await api.folders(null, signal)
-  for (const id of ids) {
-    const child = children.find((folder) => folder.id === id)
-    if (!child) throw new Error('找不到这个文件夹')
-    const parent = trail.at(-1).path
-    trail.push({ ...child, path: parent ? `${parent}/${id}` : id })
-    children = await api.folders(id, signal)
+  const id = ids.at(-1) ?? null
+  const [pathEntries, children] = await Promise.all([
+    id ? api.folderPath(id, signal) : [],
+    api.folders(id, signal),
+  ])
+  return {
+    trail: [root, ...pathEntries.map((folder) => ({ ...folder, path: folder.id }))],
+    children,
   }
-  return { trail, children }
 }
 
 watch(routeFolder, () => {
@@ -142,7 +119,7 @@ watch([routeFolder, reload], async ([path], _previous, onCleanup) => {
     ancestors.value = trail
     folders.value = children.map((folder) => ({
       ...folder,
-      path: path ? `${path}/${folder.id}` : folder.id,
+      path: folder.id,
       modified: folder.createdAt.slice(0, 10),
     }))
   } catch (error) {
@@ -154,7 +131,7 @@ watch([routeFolder, reload], async ([path], _previous, onCleanup) => {
 
 const filesLoading = ref(false)
 const filesError = ref('')
-watch([routeFolder, page, searchTerm, reload, loading], async ([path, currentPage, q, _revision, pending], _previous, onCleanup) => {
+watch([requestedFolderId, page, searchTerm, reload, loading], async ([path, currentPage, q, _revision, pending], _previous, onCleanup) => {
   if (pending || path !== ancestors.value.at(-1).path || listError.value) return
   const controller = new AbortController()
   onCleanup(() => controller.abort())
@@ -181,12 +158,11 @@ async function uploadFile(event) {
   const [file] = event.target.files
   event.target.value = ''
   if (!file || upload.value) return
-  const currentPath = ancestors.value.at(-1).path
   const currentId = folderId.value
   upload.value = { name: file.name, percent: 0 }
   try {
     await api.upload(file, currentId, (percent) => { upload.value.percent = percent })
-    if (currentPath === routeFolder.value) {
+    if ((currentId ?? '') === requestedFolderId.value) {
       search.value = ''
       searchTerm.value = ''
       page.value = 1
@@ -247,13 +223,7 @@ async function download(file) {
   if (downloading.value) return
   downloading.value = true
   try {
-    const blob = await api.download(file.id)
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = file.name
-    anchor.click()
-    setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    saveFileDownload(await api.download(file.id), file.name)
   } catch (error) {
     ElMessage.error(report(error, '下载失败'))
   } finally {
@@ -261,10 +231,10 @@ async function download(file) {
   }
 }
 
-function openOperation(id, file = null) {
-  operation.value = { id, file, folderId: folderId.value }
+function openOperation(id, entry = null, folder = false) {
+  operation.value = { id, entry, folder, folderId: folderId.value }
   operationError.value = ''
-  name.value = id === 'rename' ? file.name : ''
+  name.value = id === 'rename' ? entry.name : ''
   destination.value = null
   destinationReady.value = false
   operationOpen.value = true
@@ -279,23 +249,31 @@ async function copyLink(file) {
   }
 }
 
-function handleAction(id, file) {
-  if (id === 'download') return download(file)
-  if (id === 'copy') return copyLink(file)
-  openOperation(id, file)
+function handleAction(id, entry, folder) {
+  if (id === 'download') return download(entry)
+  if (id === 'copy') return copyLink(entry)
+  openOperation(id, entry, folder)
 }
 
 const submittingName = computed(() => ['create', 'rename'].includes(operation.value?.id))
+const operationTitle = computed(() => {
+  const action = operation.value
+  return action?.folder ? folderActionTitles[action.id] : actionTitles[action?.id]
+})
 const canSubmit = computed(() => {
   if (busy.value || !operation.value) return false
   if (submittingName.value) return Boolean(name.value.trim())
-  if (operation.value.id === 'move') return destinationReady.value && destination.value !== operation.value.file.folderId
+  if (operation.value.id === 'move') {
+    const { entry, folder } = operation.value
+    const parent = (folder ? entry.parentId : entry.folderId) ?? null
+    return destinationReady.value && destination.value !== parent
+  }
   return true
 })
 
 async function submitOperation() {
   if (!canSubmit.value) return
-  const { id, file, folderId: parentId } = operation.value
+  const { id, entry, folder, folderId: parentId } = operation.value
   busy.value = true
   operationError.value = ''
   try {
@@ -307,21 +285,24 @@ async function submitOperation() {
         page.value = 1
         break
       case 'rename':
-        await api.rename(file.id, name.value.trim())
+        if (folder) await api.renameFolder(entry.id, name.value.trim())
+        else await api.rename(entry.id, name.value.trim())
         break
       case 'move':
-        await api.move(file.id, destination.value)
+        if (folder) await api.moveFolder(entry.id, destination.value)
+        else await api.move(entry.id, destination.value)
         break
       case 'visibility':
-        await api.setVisibility(file.id, file.visibility === 'PUBLIC' ? 'PRIVATE' : 'PUBLIC')
+        await api.setVisibility(entry.id, entry.visibility === 'PUBLIC' ? 'PRIVATE' : 'PUBLIC')
         break
       case 'remove':
-        await api.remove(file.id)
+        if (folder) await api.removeFolder(entry.id)
+        else await api.remove(entry.id)
         break
     }
     operationOpen.value = false
     reload.value += 1
-    ElMessage.success(id === 'create' ? '文件夹已创建' : '文件操作已完成')
+    ElMessage.success(id === 'create' ? '文件夹已创建' : folder ? '文件夹操作已完成' : '文件操作已完成')
   } catch (error) {
     operationError.value = report(error, '操作失败，请重试')
     if (id === 'remove') reload.value += 1
@@ -388,10 +369,10 @@ async function submitOperation() {
       <p v-else-if="loading || filesLoading" class="file-state" role="status">正在加载…</p>
       <div v-else-if="displayedFolders.length || foundFiles.length" class="entries">
         <FileEntries :folders="displayedFolders" :files="foundFiles" :view-mode="viewMode"
-          :folder-link="folderLink" :file-types="fileTypes" @open="openDetails">
+          :folder-link="folderLink" :file-types="fileTypes" :icon-for="iconFor" @open="openDetails">
           <template #actions="{ entry, folder }">
-            <FileActions v-if="!folder" :name="entry.name" managed :is-public="entry.visibility === 'PUBLIC'"
-              @choose="(action) => handleAction(action, entry)" />
+            <FileActions :name="entry.name" :folder="folder" managed :is-public="entry.visibility === 'PUBLIC'"
+              @choose="(action) => handleAction(action, entry, folder)" />
           </template>
         </FileEntries>
       </div>
@@ -431,23 +412,26 @@ async function submitOperation() {
       </div>
     </ElDialog>
 
-    <ElDialog v-model="operationOpen" :title="actionTitles[operation?.id]"
+    <ElDialog v-model="operationOpen" :title="operationTitle"
       width="min(460px, calc(100% - 32px))" append-to-body :show-close="!busy"
       :close-on-click-modal="!busy" :close-on-press-escape="!busy">
       <form v-if="operation" class="operation-form" @submit.prevent="submitOperation">
         <template v-if="submittingName">
-          <label for="file-operation-name">{{ operation.id === 'create' ? '文件夹名称' : '文件名称' }}</label>
+          <label for="file-operation-name">{{ operation.folder || operation.id === 'create' ? '文件夹名称' : '文件名称' }}</label>
           <ElInput id="file-operation-name" v-model="name" maxlength="255" :disabled="busy" />
         </template>
         <FolderPicker v-else-if="operation.id === 'move' && operationOpen" v-model="destination"
-          :disabled="busy" @ready="destinationReady = $event" @error="report($event, '读取目录失败')" />
+          :disabled="busy" :excluded-folder-id="operation.folder ? operation.entry.id : undefined"
+          @ready="destinationReady = $event" @error="report($event, '读取目录失败')" />
         <p v-else-if="operation.id === 'visibility'">
-          {{ operation.file.visibility === 'PUBLIC'
-            ? `将「${operation.file.name}」转为私有后，公开下载链接将失效。`
-            : `将「${operation.file.name}」设为公开后，任何拿到链接的人都可以下载。` }}
+          {{ operation.entry.visibility === 'PUBLIC'
+            ? `将「${operation.entry.name}」转为私有后，公开下载链接将失效。`
+            : `将「${operation.entry.name}」设为公开后，任何拿到链接的人都可以下载。` }}
         </p>
-        <p v-else-if="operation.id === 'remove'">确定删除「{{ operation.file.name }}」？删除后无法恢复。</p>
-        <ElInput v-else aria-label="公开下载链接" :model-value="publicDownloadUrl(operation.file.id)" readonly />
+        <p v-else-if="operation.id === 'remove'">
+          确定删除「{{ operation.entry.name }}」？{{ operation.folder ? '仅可删除空文件夹。' : '删除后无法恢复。' }}
+        </p>
+        <ElInput v-else-if="operation.id === 'copy'" aria-label="公开下载链接" :model-value="publicDownloadUrl(operation.entry.id)" readonly />
         <p v-if="operationError" class="operation-error" role="alert">{{ operationError }}</p>
         <div class="operation-buttons">
           <ElButton :disabled="busy" @click="operationOpen = false">{{ operation.id === 'copy' ? '关闭' : '取消' }}</ElButton>

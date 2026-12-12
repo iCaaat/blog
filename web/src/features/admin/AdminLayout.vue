@@ -20,7 +20,7 @@ async function logout() {
   try {
     await adminSession.logout()
   } catch {
-    ElMessage.warning('已退出本机登录，服务器会话撤销失败')
+    ElMessage.warning('退出请求失败，服务器会话可能仍有效。')
   }
 }
 </script>

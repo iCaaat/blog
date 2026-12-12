@@ -5,13 +5,13 @@ import com.quzhijie.server.features.resources.entity.ToolResource;
 import com.quzhijie.server.features.resources.entity.ToolResource.Type;
 
 public record ToolResourceItem(
-        String id, String name, Type type, String category, String description, String platforms,
-        String websiteUrl, String downloadUrl, String installerFileId
+        String id, String name, Type type, String category, String description, String platforms, String version,
+        String websiteUrl, String downloadUrl, String installerFileId, String iconUrl
 ) {
-    public static ToolResourceItem from(ToolResource resource, String installerFileId) {
+    public static ToolResourceItem from(ToolResource resource, String installerFileId, String iconUrl) {
         return new ToolResourceItem(resource.getId(), resource.getName(), resource.getType(),
-                resource.getCategory(), resource.getDescription(), resource.getPlatforms(),
-                resource.getWebsiteUrl(), resource.getDownloadUrl(), installerFileId);
+                resource.getCategory(), resource.getDescription(), resource.getPlatforms(), resource.getVersion(),
+                resource.getWebsiteUrl(), resource.getDownloadUrl(), installerFileId, iconUrl);
     }
 
     public record Installer(String id, String name, String visibility) {

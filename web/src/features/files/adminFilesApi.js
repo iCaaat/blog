@@ -17,8 +17,12 @@ function sendJson(path, method, data) {
 
 export const adminFilesApi = {
   folders: (parentId, signal) => adminSession.request(withQuery(foldersPath, { parentId }), { signal }),
+  folderPath: (id, signal) => adminSession.request(`${foldersPath}/${id}/path`, { signal }),
   list: ({ folderId, q, page }, signal) => adminSession.request(withQuery(filesPath, { folderId, q, page }), { signal }),
   createFolder: (parentId, name) => sendJson(foldersPath, 'POST', { parentId, name }),
+  renameFolder: (id, name) => sendJson(`${foldersPath}/${id}/name`, 'PATCH', { name }),
+  moveFolder: (id, parentId) => sendJson(`${foldersPath}/${id}/parent`, 'PATCH', { parentId }),
+  removeFolder: (id) => adminSession.request(`${foldersPath}/${id}`, { method: 'DELETE' }),
   upload(file, folderId, onUploadProgress, purpose) {
     const body = new FormData()
     body.append('file', file)
@@ -31,7 +35,8 @@ export const adminFilesApi = {
   setVisibility: (id, visibility) => sendJson(`${filesPath}/${id}/visibility`, 'PATCH', { visibility }),
   remove: (id) => adminSession.request(`${filesPath}/${id}`, { method: 'DELETE' }),
   preview: (id, signal) => adminSession.request(`${filesPath}/${id}/preview`, { responseType: 'blob', signal }),
-  download: (id) => adminSession.request(`${filesPath}/${id}/download`, { responseType: 'blob' }),
+  icon: (id, signal) => adminSession.request(`${filesPath}/${id}/icon`, { responseType: 'blob', signal }),
+  download: (id, signal) => adminSession.request(`${filesPath}/${id}/download`, { responseType: 'blob', signal }),
 }
 
 export function publicDownloadUrl(id) {

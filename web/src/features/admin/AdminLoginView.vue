@@ -1,15 +1,18 @@
 <script setup>
 import { ArrowLeft, BookOpen, LockKeyhole, UserRound } from '@lucide/vue'
-import { ElButton, ElInput, ElAlert } from 'element-plus'
+import { ElButton, ElCheckbox, ElInput } from 'element-plus'
+import 'element-plus/es/components/checkbox/style/css'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { ref } from 'vue'
 import { adminSession } from './adminSession'
+import { adminDestination } from './adminDestination.js'
 
 const cover = `${import.meta.env.BASE_URL}images/mountain-lake.jpg`
 const route = useRoute()
 const router = useRouter()
 const username = ref('')
 const password = ref('')
+const remember = ref(false)
 const loading = ref(false)
 const errorMessage = ref('')
 
@@ -18,12 +21,8 @@ async function login() {
   loading.value = true
   errorMessage.value = ''
   try {
-    await adminSession.login(username.value.trim(), password.value)
-    const requested = route.query.redirect
-    const destination = typeof requested === 'string' && requested.startsWith('/')
-      && !requested.startsWith('//') && router.resolve(requested).meta.requiresAdmin
-      ? requested : { name: 'admin-posts' }
-    await router.replace(destination)
+    await adminSession.login(username.value.trim(), password.value, remember.value)
+    await router.replace(adminDestination(router, route.query.redirect))
   } catch (error) {
     errorMessage.value = error.message || '登录失败，请稍后重试'
   } finally { loading.value = false }
@@ -43,22 +42,25 @@ async function login() {
           <h1 id="login-heading">管理区登录</h1>
           <p class="login-note">登录后进入文章管理和其他私人模块</p>
 
-          <div class="login-fields">
+          <form class="login-fields" @submit.prevent="login">
             <label>
               <span>账号</span>
-              <ElInput v-model="username" placeholder="输入账号" autocomplete="username" @keyup.enter="login">
+              <ElInput v-model="username" placeholder="输入账号" autocomplete="username">
                 <template #prefix><UserRound :size="16" aria-hidden="true" /></template>
               </ElInput>
             </label>
             <label>
               <span>密码</span>
-              <ElInput v-model="password" type="password" placeholder="输入密码" autocomplete="current-password" show-password @keyup.enter="login">
+              <ElInput v-model="password" type="password" placeholder="输入密码" autocomplete="current-password" show-password>
                 <template #prefix><LockKeyhole :size="16" aria-hidden="true" /></template>
               </ElInput>
             </label>
-            <ElAlert v-if="errorMessage" type="error" :title="errorMessage" :closable="false" />
-            <ElButton type="primary" :loading="loading" :disabled="!username || !password" @click="login">登录</ElButton>
-          </div>
+            <ElCheckbox v-model="remember" :disabled="loading">记住登录</ElCheckbox>
+            <div class="login-feedback" aria-live="polite">
+              <p v-if="errorMessage" role="alert">{{ errorMessage }}</p>
+            </div>
+            <ElButton native-type="submit" type="primary" :loading="loading" :disabled="!username.trim() || !password">登录</ElButton>
+          </form>
         </section>
         <div class="login-cover">
           <img :src="cover" alt="" />
@@ -95,8 +97,17 @@ async function login() {
 .login-details h1 { font-size: clamp(25px, 3.8vw, 39px); }
 .login-note { margin-top: 5px; font-size: 14px; color: var(--color-muted); }
 .login-fields { display: grid; gap: 13px; margin-top: 21px; }
-.login-fields label { display: grid; gap: 5px; font-size: 14px; font-weight: 700; }
+.login-fields label:not(.el-checkbox) { display: grid; gap: 5px; font-size: 14px; font-weight: 700; }
 .login-fields :deep(.el-input__wrapper) { min-height: 38px; }
+.login-feedback {
+  block-size: 2.8em;
+  min-width: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: var(--el-color-danger);
+  font-size: 13px;
+  line-height: 1.4;
+}
 .login-fields > .el-button {
   --el-button-disabled-bg-color: var(--color-accent-soft);
   --el-button-disabled-border-color: var(--color-border);

@@ -6,10 +6,10 @@ import com.quzhijie.server.features.resources.entity.ToolResource;
 import com.quzhijie.server.features.resources.dto.ToolResourceItem.Installer;
 
 public record AdminToolResourceItem(
-        @JsonUnwrapped ToolResourceItem item, boolean visible, Installer installer
+        @JsonUnwrapped ToolResourceItem item, boolean visible, Installer installer, boolean hasCustomIcon
 ) {
-    public static AdminToolResourceItem from(ToolResource resource, StoredFile file) {
-        return new AdminToolResourceItem(ToolResourceItem.from(resource, resource.getInstallerFileId()),
-                resource.isVisible(), file == null ? null : Installer.from(file));
+    public static AdminToolResourceItem from(ToolResource resource, StoredFile file, boolean hasCustomIcon) {
+        return new AdminToolResourceItem(ToolResourceItem.from(resource, resource.getInstallerFileId(), null),
+                resource.isVisible(), file == null ? null : Installer.from(file), hasCustomIcon);
     }
 }

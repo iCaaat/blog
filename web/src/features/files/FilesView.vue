@@ -1,22 +1,42 @@
 <script setup>
-import { ArrowLeft, ChevronDown, ChevronRight, FileCode, FileText, Folder, FolderOpen, FolderPlus, Image, LayoutGrid, List, Search, Upload, X } from '@lucide/vue'
+import { ArrowLeft, ChevronDown, ChevronRight, Download, Folder, FolderOpen, LayoutGrid, List, Search, X } from '@lucide/vue'
 import { ElButton, ElInput } from 'element-plus'
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import FileActions from './FileActions.vue'
+import { adminSession } from '../admin/adminSession.js'
+import { adminFilesApi as api } from './adminFilesApi.js'
 import FileEntries from './FileEntries.vue'
-import { files, folders } from './sampleFiles'
+import { fileTypes, formatFile, saveFileDownload } from './filePresentation.js'
+import { useFileIcons } from './useFileIcons.js'
 
-const fileTypes = {
-  markdown: { label: 'Markdown', icon: FileCode },
-  text: { label: '文本文档', icon: FileText },
-  pdf: { label: 'PDF 文档', icon: FileText },
-  image: { label: 'JPEG 图片', icon: Image },
-}
-
+const root = { path: '', name: '根目录' }
+const validId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 const route = useRoute()
 const router = useRouter()
+const folderQuery = computed(() => route.query.folder ?? '')
+const location = ref(null)
+const ancestors = computed(() => location.value?.trail ?? [root])
+const folders = computed(() => location.value?.children ?? [])
+const files = ref([])
+const iconFor = useFileIcons(files)
+const currentPath = computed(() => ancestors.value.at(-1).path)
+const directoryLinks = computed(() => [...ancestors.value, ...folders.value])
+const locationLoading = ref(false)
+const filesLoading = ref(false)
+const locationError = ref('')
+const filesError = ref('')
+const loading = computed(() => locationLoading.value || filesLoading.value)
+const error = computed(() => locationError.value || filesError.value)
+const reload = ref(0)
+const page = ref(1)
+const pages = ref(0)
+const total = ref(0)
 const search = ref('')
+const query = computed(() => search.value.trim())
+const searchTerm = ref('')
+const visibleFolders = computed(() => folders.value.filter(({ name }) =>
+  name.toLowerCase().includes(query.value.toLowerCase()),
+))
 const viewMode = ref('list')
 const viewModes = [
   { id: 'list', name: '列表', icon: List },
@@ -24,35 +44,122 @@ const viewModes = [
 ]
 const details = ref(null)
 const selectedFile = ref(null)
-const currentFolder = computed(() => folders.find((folder) => folder.path === route.query.folder) ?? folders[0])
-const currentPath = computed(() => currentFolder.value.path)
-const ancestors = computed(() => folders.filter(({ path }) =>
-  path === '' || path === currentPath.value || currentPath.value.startsWith(path + '/'),
-))
-const query = computed(() => search.value.trim().toLowerCase())
-const matchesSearch = ({ name }) => name.toLowerCase().includes(query.value)
-const parentPath = (path) => path.split('/').slice(0, -1).join('/')
-const visibleFolders = computed(() => folders.filter((folder) =>
-  folder.path && parentPath(folder.path) === currentPath.value && matchesSearch(folder),
-))
-const visibleFiles = computed(() => files.filter((file) =>
-  file.folder === currentPath.value && matchesSearch(file),
-))
-const count = computed(() => visibleFolders.value.length + visibleFiles.value.length)
+const downloading = ref(null)
+const downloadError = ref('')
+let downloadRequest
 
 function folderLink(path) {
   return { name: 'files', query: path ? { folder: path } : {} }
 }
 
+function report(failure, fallback) {
+  if (failure.status === 401) {
+    adminSession.clear()
+    router.replace({ name: 'admin-login', query: { redirect: route.fullPath } })
+  }
+  if (failure.status === 403) return '当前账号无权访问个人文件。'
+  return failure instanceof TypeError ? fallback : failure.message || fallback
+}
+
+watch(folderQuery, () => {
+  search.value = ''
+  searchTerm.value = ''
+  page.value = 1
+  downloadRequest?.abort()
+  downloadError.value = ''
+  details.value?.close()
+}, { flush: 'sync' })
+
+watch(query, (value, _, onCleanup) => {
+  const timer = setTimeout(() => {
+    page.value = 1
+    searchTerm.value = value
+  }, 250)
+  onCleanup(() => clearTimeout(timer))
+})
+
+watch([folderQuery, reload], async ([requested], _, onCleanup) => {
+  const request = new AbortController()
+  onCleanup(() => request.abort())
+  locationLoading.value = true
+  locationError.value = ''
+  filesError.value = ''
+  location.value = null
+  files.value = []
+  filesLoading.value = false
+  try {
+    if (requested && (typeof requested !== 'string' || !validId.test(requested))) {
+      throw new Error('文件夹地址无效')
+    }
+    const id = requested ? requested.toLowerCase() : null
+    const [trail, children] = await Promise.all([
+      id ? api.folderPath(id, request.signal) : [],
+      api.folders(id, request.signal),
+    ])
+    if (request.signal.aborted) return
+    location.value = {
+      id,
+      trail: [root, ...trail.map((folder) => ({ ...folder, path: folder.id }))],
+      children: children.map((folder) => ({
+        ...folder, path: folder.id, modified: folder.createdAt.slice(0, 10),
+      })),
+    }
+  } catch (failure) {
+    if (!request.signal.aborted) locationError.value = report(failure, '读取目录失败，请重试。')
+  } finally {
+    if (!request.signal.aborted) locationLoading.value = false
+  }
+}, { immediate: true })
+
+watch([location, page, searchTerm], async ([directory, currentPage, q], _, onCleanup) => {
+  if (!directory) return
+  const request = new AbortController()
+  onCleanup(() => request.abort())
+  filesLoading.value = true
+  filesError.value = ''
+  try {
+    const result = await api.list({ folderId: directory.id, q, page: currentPage }, request.signal)
+    if (request.signal.aborted) return
+    if (currentPage > Math.max(1, result.pages)) {
+      page.value = Math.max(1, result.pages)
+      return
+    }
+    files.value = result.records.map(formatFile)
+    pages.value = result.pages
+    total.value = result.total
+  } catch (failure) {
+    if (!request.signal.aborted) {
+      files.value = []
+      filesError.value = report(failure, '读取文件失败，请重试。')
+    }
+  } finally {
+    if (!request.signal.aborted) filesLoading.value = false
+  }
+}, { immediate: true })
+
 function openDetails(file) {
+  downloadError.value = ''
   selectedFile.value = file
   details.value.showModal()
 }
 
-watch(currentPath, () => {
-  search.value = ''
-  details.value?.close()
-})
+async function download(file) {
+  if (downloading.value) return
+  const request = new AbortController()
+  downloadRequest = request
+  downloading.value = file.id
+  downloadError.value = ''
+  try {
+    const blob = await api.download(file.id, request.signal)
+    if (!request.signal.aborted) saveFileDownload(blob, file.name)
+  } catch (failure) {
+    if (!request.signal.aborted) downloadError.value = report(failure, '下载失败，请重试。')
+  } finally {
+    downloading.value = null
+  }
+}
+
+onScopeDispose(() => downloadRequest?.abort())
 </script>
 
 <template>
@@ -62,7 +169,6 @@ watch(currentPath, () => {
         <ArrowLeft :size="16" aria-hidden="true" /> 站点导航
       </RouterLink>
       <h1>个人文件</h1>
-      <p>浏览示例文件和文件夹。管理操作仅供预览。</p>
     </header>
 
     <div class="file-browser">
@@ -70,7 +176,7 @@ watch(currentPath, () => {
         <h2 id="folder-heading">文件目录</h2>
         <nav aria-labelledby="folder-heading">
           <RouterLink
-            v-for="folder in folders"
+            v-for="folder in directoryLinks"
             :key="folder.path"
             :to="folderLink(folder.path)"
             custom
@@ -78,7 +184,7 @@ watch(currentPath, () => {
           >
             <a
               :href="href"
-              :class="{ 'nested-folder': folder.path.includes('/') }"
+              :class="{ 'nested-folder': folder.parentId }"
               :aria-current="folder.path === currentPath ? 'location' : undefined"
               @click="navigate"
             >
@@ -108,8 +214,8 @@ watch(currentPath, () => {
                 :value="currentPath"
                 @change="router.push(folderLink($event.target.value))"
               >
-                <option v-for="folder in folders" :key="folder.path" :value="folder.path">
-                  {{ folder.path.includes('/') ? '↳ ' : '' }}{{ folder.name }}
+                <option v-for="folder in directoryLinks" :key="folder.path" :value="folder.path">
+                  {{ folder.parentId ? '↳ ' : '' }}{{ folder.name }}
                 </option>
               </select>
               <ChevronDown :size="16" aria-hidden="true" />
@@ -117,7 +223,7 @@ watch(currentPath, () => {
           </div>
 
           <div class="file-tools">
-            <ElInput v-model="search" class="file-search" type="search" aria-label="搜索当前目录" placeholder="搜索当前目录">
+            <ElInput v-model="search" class="file-search" type="search" aria-label="搜索当前目录" placeholder="搜索当前目录" maxlength="255" clearable>
               <template #prefix><Search :size="16" aria-hidden="true" /></template>
             </ElInput>
             <div class="view-switch" role="group" aria-label="展示方式">
@@ -133,36 +239,50 @@ watch(currentPath, () => {
                 <span>{{ mode.name }}</span>
               </button>
             </div>
-            <div class="file-management" role="group" aria-label="文件管理预览">
-              <ElButton class="management-button" disabled>
-                <FolderPlus :size="16" aria-hidden="true" /> 新建文件夹
-              </ElButton>
-              <ElButton class="management-button upload-button" disabled>
-                <Upload :size="16" aria-hidden="true" /> 上传
-              </ElButton>
-            </div>
           </div>
         </div>
 
+        <div v-if="error" class="file-empty">
+          <p role="alert">{{ error }}</p>
+          <div class="file-state-actions">
+            <ElButton size="small" @click="reload += 1">重试</ElButton>
+            <RouterLink v-if="folderQuery" class="text-link" :to="folderLink('')">返回根目录</RouterLink>
+          </div>
+        </div>
+        <p v-else-if="loading || query !== searchTerm" class="file-empty" role="status">正在加载文件…</p>
         <FileEntries
-          v-if="count"
+          v-else-if="visibleFolders.length || files.length"
           :folders="visibleFolders"
-          :files="visibleFiles"
+          :files="files"
           :view-mode="viewMode"
           :folder-link="folderLink"
           :file-types="fileTypes"
+          :icon-for="iconFor"
           @open="openDetails"
         >
-          <template #actions="{ entry, folder }"><FileActions :name="entry.name" :folder="folder" /></template>
+          <template #actions="{ entry, folder }">
+            <ElButton v-if="!folder" size="small" :aria-label="'下载 ' + entry.name" title="下载"
+              :loading="downloading === entry.id" :disabled="Boolean(downloading)" @click="download(entry)">
+              <Download :size="16" aria-hidden="true" />
+            </ElButton>
+          </template>
         </FileEntries>
 
         <div v-else class="file-empty">
           <span class="empty-icon"><component :is="query ? Search : FolderOpen" :size="24" aria-hidden="true" /></span>
-          <p>{{ query ? '没有匹配的文件' : '这个文件夹是空的' }}</p>
-          <button v-if="query" class="text-link" type="button" @click="search = ''">清除搜索</button>
+          <p>{{ query ? '没有匹配的文件或文件夹' : '这个文件夹是空的' }}</p>
+          <button v-if="query" class="text-link clear-search" type="button" @click="search = ''">清除搜索</button>
         </div>
 
-        <footer class="file-count" role="status">{{ count }} 项</footer>
+        <p v-if="downloadError && !selectedFile" class="download-error" role="alert">{{ downloadError }}</p>
+        <footer v-if="!error && !loading && query === searchTerm" class="file-count">
+          <span role="status">{{ visibleFolders.length }} 个文件夹 · {{ total }} 个文件</span>
+          <div v-if="pages > 1" class="file-state-actions" aria-label="文件分页">
+            <ElButton size="small" :disabled="page <= 1" @click="page -= 1">上一页</ElButton>
+            <span>{{ page }} / {{ pages }}</span>
+            <ElButton size="small" :disabled="page >= pages" @click="page += 1">下一页</ElButton>
+          </div>
+        </footer>
       </section>
     </div>
 
@@ -174,9 +294,9 @@ watch(currentPath, () => {
         </button>
       </header>
       <div v-if="selectedFile" class="details-body">
-        <img v-if="selectedFile.src" class="preview-image" :src="selectedFile.src" :alt="selectedFile.alt" />
-        <span v-else class="details-icon">
-          <component :is="fileTypes[selectedFile.kind].icon" :size="30" aria-hidden="true" />
+        <span class="details-icon">
+          <img v-if="iconFor(selectedFile)" :src="iconFor(selectedFile)" alt="" />
+          <component v-else :is="fileTypes[selectedFile.kind].icon" :size="30" aria-hidden="true" />
         </span>
         <h3>{{ selectedFile.name }}</h3>
         <dl class="file-properties">
@@ -185,6 +305,9 @@ watch(currentPath, () => {
           <div><dt>更新时间</dt><dd><time :datetime="selectedFile.modified">{{ selectedFile.modified }}</time></dd></div>
           <div><dt>位置</dt><dd>{{ ancestors.map(({ name }) => name).join(' / ') }}</dd></div>
         </dl>
+        <p v-if="downloadError" class="download-error" role="alert">{{ downloadError }}</p>
+        <ElButton type="primary" :loading="downloading === selectedFile.id" :disabled="Boolean(downloading)"
+          @click="download(selectedFile)"><Download :size="16" aria-hidden="true" /> 下载</ElButton>
       </div>
     </dialog>
   </div>
@@ -194,7 +317,6 @@ watch(currentPath, () => {
 .files-page { padding-block: clamp(26px, 4vw, 56px) clamp(38px, 7vw, 84px); }
 .files-heading { margin-bottom: 24px; }
 .files-heading h1 { margin-top: 8px; font-size: clamp(36px, 5vw, 54px); }
-.files-heading p { margin-top: 7px; color: var(--color-muted); }
 .file-browser {
   display: grid;
   grid-template-columns: minmax(162px, .26fr) minmax(0, 1fr);
@@ -222,7 +344,9 @@ watch(currentPath, () => {
   padding: 8px 10px;
   border-radius: 6px;
   font-size: 14px;
+  overflow-wrap: anywhere;
 }
+.folder-sidebar svg { flex-shrink: 0; }
 .folder-sidebar a:hover,
 .folder-sidebar a[aria-current] {
   background: var(--color-accent-soft);
@@ -244,24 +368,15 @@ watch(currentPath, () => {
 .breadcrumbs ol { flex-wrap: wrap; padding: 0; list-style: none; }
 .breadcrumbs a { color: var(--color-accent); font-size: 14px; }
 .breadcrumbs a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.breadcrumbs li { min-width: 0; overflow-wrap: anywhere; }
 .breadcrumbs li > span { font-weight: 750; font-size: 15px; }
 .breadcrumbs svg { color: var(--color-muted); }
 .folder-select { display: none; }
-.file-tools, .file-management, .view-switch { display: flex; align-items: center; }
+.file-tools, .view-switch, .file-state-actions { display: flex; align-items: center; }
 .file-tools { flex-wrap: wrap; gap: 8px; }
 .file-toolbar .file-search { flex: 0 1 196px; width: 196px; }
-.file-management { gap: 6px; }
-.file-management .management-button {
-  min-height: 36px;
-  margin: 0;
-  padding-inline: 9px;
-  font-family: var(--font-ui);
-  --el-button-disabled-bg-color: var(--color-surface);
-  --el-button-disabled-border-color: var(--color-border);
-  --el-button-disabled-text-color: var(--color-muted);
-}
-.management-button :deep(span) { gap: 5px; }
-.file-management .upload-button { --el-button-disabled-bg-color: var(--color-accent-soft); }
+.file-state-actions { gap: 8px; flex-wrap: wrap; justify-content: center; }
+.file-state-actions :deep(.el-button) { margin: 0; }
 .view-switch {
   padding: 2px;
   border: 1px solid var(--color-border);
@@ -292,6 +407,11 @@ watch(currentPath, () => {
 .file-search :deep(.el-input__prefix),
 .file-search :deep(.el-input__inner::placeholder) { color: var(--color-muted); }
 .file-count {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
   padding: 10px 20px;
   border-top: 1px solid var(--color-border);
   color: var(--color-muted);
@@ -317,7 +437,8 @@ watch(currentPath, () => {
   background: var(--color-accent-soft);
   color: var(--color-accent);
 }
-.file-empty button { padding: 0; border: 0; background: none; cursor: pointer; }
+.clear-search { padding: 0; border: 0; background: none; cursor: pointer; }
+.download-error { margin: 10px 20px; color: var(--el-color-danger); overflow-wrap: anywhere; }
 .file-details {
   position: fixed;
   inset: 0 0 0 auto;
@@ -357,12 +478,9 @@ watch(currentPath, () => {
 }
 .close-details:hover { color: var(--color-accent); background: var(--color-accent-soft); }
 .details-body { padding: 22px 21px; }
-.preview-image {
-  max-height: 42dvh;
-  border-radius: var(--radius-card);
-  background: var(--color-bg);
-  object-fit: contain;
-}
+.details-icon img { width: 30px; height: 30px; object-fit: contain; }
+.details-body > .el-button { margin-top: 16px; }
+.details-body .download-error { margin-inline: 0; }
 .details-body h3 { margin-top: 18px; font-size: 23px; overflow-wrap: anywhere; }
 .file-properties { margin: 20px 0 0; }
 .file-properties div {

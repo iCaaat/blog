@@ -13,8 +13,10 @@ public record ToolResourceWrite(
         @NotBlank @Size(max = 80) String category,
         @NotBlank @Size(max = 500) String description,
         @Size(max = 255) String platforms,
+        @Size(max = 80) String version,
         @Size(max = 1024) String websiteUrl,
         @Size(max = 1024) String downloadUrl,
-        UUID installerFileId
+        UUID installerFileId,
+        @Size(max = 349528) String iconData
 ) {
 }

@@ -1,11 +1,14 @@
 <script setup>
-import { ArrowLeft, ArrowUpRight, Download, Globe, HardDriveDownload, Library, Search } from '@lucide/vue'
+import { ArrowLeft, ArrowUpRight, Download, HardDriveDownload, Search } from '@lucide/vue'
 import { ElButton, ElInput, ElMessage } from 'element-plus'
 import 'element-plus/es/components/message/style/css'
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { publicDownloadUrl } from '../files/adminFilesApi.js'
 import { fetchResources } from './resourcesApi.js'
+import { apiUrl } from '../../api/http.js'
+import ToolIcon from './ToolIcon.vue'
+import { splitPlatforms } from './platforms.js'
 
 const resources = ref([])
 const loading = ref(false)
@@ -24,13 +27,12 @@ const searchInput = ref(null)
 const query = computed(() => search.value.trim().toLowerCase())
 const hasFilters = computed(() => Boolean(category.value || type.value !== 'all' || query.value))
 const isSoftware = (item) => item.type === 'SOFTWARE'
-const platformList = (value) => value.split(/[,，、]/).map((platform) => platform.trim()).filter(Boolean)
 
 const matches = computed(() => resources.value.filter((item) => {
   if (category.value && item.category !== category.value) return false
   if (type.value !== 'all' && item.type !== type.value) return false
   return !query.value || [item.name, item.category, item.description, item.platforms]
-    .some((value) => value.toLowerCase().includes(query.value))
+    .some((value) => value?.toLowerCase().includes(query.value))
 }))
 
 watch(attempt, async (_, __, onCleanup) => {
@@ -140,12 +142,12 @@ async function downloadFromSite(item) {
     <ul v-if="!loading && !error && matches.length" class="resource-grid" role="list" aria-label="工具列表">
       <li v-for="item in matches" :key="item.id" class="resource-card">
         <div class="card-heading">
-          <span class="resource-icon"><component :is="isSoftware(item) ? Library : Globe" :size="24" :stroke-width="1.75" aria-hidden="true" /></span>
+          <ToolIcon :src="item.iconUrl ? apiUrl(`/resources/${item.id}/icon`) : ''" :software="isSoftware(item)" lazy />
           <span class="resource-category">{{ item.category }}</span>
         </div>
-        <h2>{{ item.name }}</h2>
+        <h2>{{ item.name }} <span v-if="item.version" class="resource-version">{{ item.version }}</span></h2>
         <p class="resource-description">{{ item.description }}</p>
-        <p v-if="item.platforms" class="resource-platforms">{{ platformList(item.platforms).join(' · ') }}</p>
+        <p v-if="item.platforms" class="resource-platforms">{{ splitPlatforms(item.platforms).join(' · ') }}</p>
         <div class="resource-links">
           <a v-if="item.downloadUrl" class="resource-link" :href="item.downloadUrl" target="_blank" rel="noopener noreferrer">
             <Download :size="15" aria-hidden="true" /> 官方下载
@@ -259,6 +261,7 @@ async function downloadFromSite(item) {
 .resource-card h2 { font-size: 22px; overflow-wrap: anywhere; }
 .resource-description { flex: 1; margin-block: 8px 12px; color: var(--color-text); font-size: 14px; }
 .resource-platforms { color: var(--color-muted); font-size: 12px; }
+.resource-version { color: var(--color-muted); font-size: 12px; font-weight: 500; overflow-wrap: anywhere; }
 .resource-links {
   display: flex;
   flex-wrap: wrap;

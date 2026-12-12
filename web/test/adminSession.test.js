@@ -35,3 +35,22 @@ test('concurrent authenticated requests share one refresh and store the rotated 
   assert.equal(refreshCalls, 1)
   assert.deepEqual([...storage.values()], [next.refreshToken])
 })
+
+test('remembered login restores in a new tab and logs out through the cookie', async () => {
+  const requests = []
+  const send = async (path, options) => {
+    requests.push({ path, ...options })
+    return { accessToken: 'cookie-access' }
+  }
+  const emptyStorage = { getItem: () => null, setItem: () => assert.fail('unexpected token storage'), removeItem() {} }
+  await createAdminSession(send, emptyStorage).login('admin', 'test-password', true)
+  assert.equal(JSON.parse(requests[0].body).remember, true)
+  const reopened = createAdminSession(send, emptyStorage)
+  assert.equal(await reopened.restore(), 'cookie-access')
+  assert.deepEqual(JSON.parse(requests[1].body), {})
+  assert.equal(requests[1].headers['X-Blog-Session'], '1')
+  await reopened.logout()
+  assert.equal(requests[2].path, '/auth/logout')
+  assert.equal(requests[2].headers.Authorization, 'Bearer cookie-access')
+  assert.deepEqual(JSON.parse(requests[2].body), {})
+})

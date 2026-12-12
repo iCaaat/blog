@@ -11,7 +11,7 @@
 
 - `web/` 是 Vue 3、Vite 和 Vue Router 前端。`server/` 是 Spring Boot 后端，使用 MyBatis-Plus 访问 MySQL。后台认证位于 `features/auth/`，通用 JWT 与 Spring Security 配置位于 `security/`。JWT 由 Spring Security Resource Server 校验，刷新会话通过 Redis 原子轮换，`/api/admin/**` 要求管理员角色。管理员在数据库单独初始化，管理员表脚本仅包含表结构。Flyway 待迁移目录和基线策略确定后启用。
 - 根目录 `database/` 按 `admin/`、`tables/`、`verify/` 分目录存放项目初始化 SQL 和数据库设计说明。`tables/` 中每张表单独使用与表名相同的 `.sql` 文件。root 授予 `project_admin` 的权限通过独立 DBA 操作完成，不将管理账号授权语句写入项目 SQL 文件。当前开发阶段按用户约定在项目 SQL 和本地配置中使用 `blog` 开发密码，生产环境必须通过环境变量或密钥管理注入密码。
-- 按功能在 `web/src/features/<功能名>/` 下组织页面、局部组件和数据。多个功能都使用的通用组件放在 `web/src/components/`。`/#/admin/files` 连接真实文件接口，公开的 `/#/files` 使用示例数据。工具收藏由 `/api/resources` 读取，通过 `/#/admin/resources` 管理。
+- 按功能在 `web/src/features/<功能名>/` 下组织页面、局部组件和数据。多个功能都使用的通用组件放在 `web/src/components/`。`/#/files` 登录后浏览和下载真实文件，复用管理员文件接口。`/#/admin/files` 负责文件和目录管理。工具收藏由 `/api/resources` 读取，通过 `/#/admin/resources` 管理。
 - `web/src/App.vue` 负责站点外壳。`web/src/features/appearance/` 管理全站显示设置；状态和可选项分别位于 `web/src/composables/useAppearance.js` 和 `web/src/config/appearance.js`。`web/src/router/index.js` 注册命名路由并处理页面标题和滚动。路由使用 hash 模式以支持静态预览，修改入口时保留现有路径和链接行为。
 - `web/src/config/navigation.js` 统一管理模块入口。新增模块时，建立功能目录、注册命名路由，并为入口配置 `to` 和展示分组。`showOnHome` 控制首页展示，`cover` 是可选首页封面。筹备阶段省略 `to`，界面会显示「规划中」。
 - 公开文章由 `/api/posts` 提供，管理区文章通过 `/api/admin/posts` 读写。首页最近更新最多显示两篇，零篇时收起。首页首屏使用站名、两个入口和山湖图，图文卡片取自导航配置。

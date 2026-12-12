@@ -1,3 +1,6 @@
 package com.quzhijie.server.features.auth.dto;
 
-public record TokenResponse(String accessToken, String refreshToken, String username, String role) { }
+import com.fasterxml.jackson.annotation.JsonInclude;
+
+public record TokenResponse(String accessToken, @JsonInclude(JsonInclude.Include.NON_NULL) String refreshToken,
+                            String username, String role) { }

@@ -6,6 +6,7 @@ import com.quzhijie.server.features.files.entity.FileFolder;
 import com.quzhijie.server.features.files.enums.FilePurpose;
 import com.quzhijie.server.features.files.enums.FileVisibility;
 import com.quzhijie.server.features.files.service.FileFolderService;
+import com.quzhijie.server.features.files.service.FileIconService;
 import com.quzhijie.server.features.files.service.StoredFileService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -14,6 +15,8 @@ import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -38,6 +41,7 @@ import java.util.UUID;
 public class AdminFileController {
     private final StoredFileService files;
     private final FileFolderService folders;
+    private final FileIconService icons;
 
     @GetMapping("/file-folders")
     public List<FileFolder> folders(@RequestParam(required = false) UUID parentId) {
@@ -48,6 +52,27 @@ public class AdminFileController {
     @ResponseStatus(HttpStatus.CREATED)
     public FileFolder createFolder(@Valid @RequestBody CreateFolder request) {
         return folders.create(folderId(request.parentId()), request.name());
+    }
+
+    @GetMapping("/file-folders/{id}/path")
+    public List<FileFolder> folderPath(@PathVariable UUID id) {
+        return folders.path(id.toString());
+    }
+
+    @PatchMapping("/file-folders/{id}/name")
+    public FileFolder renameFolder(@PathVariable UUID id, @Valid @RequestBody RenameFile request) {
+        return folders.rename(id.toString(), request.name());
+    }
+
+    @PatchMapping("/file-folders/{id}/parent")
+    public FileFolder moveFolder(@PathVariable UUID id, @RequestBody MoveFolder request) {
+        return folders.move(id.toString(), folderId(request.parentId()));
+    }
+
+    @DeleteMapping("/file-folders/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteEmptyFolder(@PathVariable UUID id) {
+        folders.deleteEmpty(id.toString());
     }
 
     @GetMapping("/files")
@@ -65,7 +90,9 @@ public class AdminFileController {
                            @RequestParam(required = false) UUID folderId,
                            @RequestParam(defaultValue = "GENERAL") FilePurpose purpose) {
         try (var input = file.getInputStream()) {
-            return FileItem.from(files.upload(file.getOriginalFilename(), folderId(folderId), purpose, file.getSize(), input));
+            var uploaded = files.upload(file.getOriginalFilename(), folderId(folderId), purpose, file.getSize(), input);
+            icons.get(uploaded);
+            return FileItem.from(uploaded);
         } catch (IOException failure) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "上传内容暂时无法读取", failure);
         }
@@ -74,6 +101,13 @@ public class AdminFileController {
     @GetMapping("/files/{id}")
     public FileItem detail(@PathVariable UUID id) {
         return FileItem.from(files.find(id.toString(), false));
+    }
+
+    @GetMapping("/files/{id}/icon")
+    public ResponseEntity<byte[]> icon(@PathVariable UUID id) {
+        byte[] png = icons.get(files.find(id.toString(), false));
+        if (png == null) return ResponseEntity.notFound().cacheControl(CacheControl.noStore()).build();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.IMAGE_PNG).body(png);
     }
 
     @PatchMapping("/files/{id}/name")
@@ -102,6 +136,9 @@ public class AdminFileController {
     }
 
     public record CreateFolder(UUID parentId, @NotBlank @Size(max = 255) String name) {
+    }
+
+    public record MoveFolder(UUID parentId) {
     }
 
     public record RenameFile(@NotBlank @Size(max = 255) String name) {

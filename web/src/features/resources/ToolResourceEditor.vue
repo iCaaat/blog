@@ -1,27 +1,51 @@
 <script setup>
 import { ElButton, ElInput, ElMessageBox, ElOption, ElSelect } from 'element-plus'
 import 'element-plus/es/components/message-box/style/css'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { adminFilesApi } from '../files/adminFilesApi.js'
 import ResourceInstallerPicker from './ResourceInstallerPicker.vue'
+import ToolIconEditor from './ToolIconEditor.vue'
 import { adminResources } from './resourcesApi.js'
+import { splitPlatforms } from './platforms.js'
 
 const props = defineProps({
   item: { type: Object, default: null },
   categories: { type: Array, required: true },
+  platforms: { type: Array, required: true },
 })
 const busy = defineModel('busy', { type: Boolean, default: false })
 const emit = defineEmits(['saved', 'changed', 'cancel'])
 const fields = ref({
   name: props.item?.name ?? '',
   type: props.item?.type ?? 'SOFTWARE',
-  category: props.item?.category ?? '',
   description: props.item?.description ?? '',
-  platforms: props.item?.platforms ?? '',
+  version: props.item?.version ?? '',
   websiteUrl: props.item?.websiteUrl ?? '',
   downloadUrl: props.item?.downloadUrl ?? '',
 })
+const CUSTOM_CATEGORY = 0
+const CUSTOM_PLATFORM = 0
+const platformChoices = ref(splitPlatforms(props.item?.platforms))
+const customPlatform = ref('')
+const platformInput = ref(null)
+const isCustomPlatform = computed(() => platformChoices.value.includes(CUSTOM_PLATFORM))
+const platformOptions = computed(() => [...new Set([
+  ...props.platforms,
+  ...platformChoices.value.filter((value) => value !== CUSTOM_PLATFORM),
+])])
+watch(isCustomPlatform, (selected) => {
+  if (selected) platformInput.value?.focus()
+  else customPlatform.value = ''
+}, { flush: 'post' })
+const categoryChoice = ref(props.item?.category ?? '')
+const customCategory = ref('')
+const categoryInput = ref(null)
+const isCustomCategory = computed(() => categoryChoice.value === CUSTOM_CATEGORY)
+watch(isCustomCategory, (selected) => {
+  if (selected) categoryInput.value?.focus()
+}, { flush: 'post' })
 const installer = ref(props.item?.installer ?? null)
+const iconChange = ref(null)
 const mode = ref('')
 const error = ref('')
 const software = computed(() => fields.value.type === 'SOFTWARE')
@@ -39,10 +63,20 @@ function pick(file) {
   installer.value = { id: file.id, name: file.name, visibility: file.visibility }
 }
 
+function encodeIcon(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result.split(',')[1])
+    reader.onerror = () => reject(new Error('无法读取图标文件，请重新选择。'))
+    reader.readAsDataURL(file)
+  })
+}
+
 async function save() {
   if (busy.value) return
   error.value = ''
-  if (!fields.value.name.trim() || !fields.value.category.trim() || !fields.value.description.trim()) {
+  const category = (isCustomCategory.value ? customCategory.value : categoryChoice.value).trim()
+  if (!fields.value.name.trim() || !category || !fields.value.description.trim()) {
     error.value = '请填写名称、分类和简介。'
     return
   }
@@ -50,12 +84,29 @@ async function save() {
     error.value = '请填写网页访问地址。'
     return
   }
+  const selectedPlatforms = platformChoices.value.filter((value) => value !== CUSTOM_PLATFORM)
+  if (isCustomPlatform.value) {
+    const value = customPlatform.value.trim()
+    if (!value || /[,，、]/.test(value)) {
+      error.value = '请输入一个平台名称，名称中不能包含逗号或顿号。'
+      return
+    }
+    selectedPlatforms.push(platformOptions.value.find((option) => option.toLowerCase() === value.toLowerCase()) ?? value)
+  }
+  const platforms = [...new Set(selectedPlatforms)].join(', ')
+  if (platforms.length > 255) {
+    error.value = '平台名称合计不能超过 255 个字符。'
+    return
+  }
   busy.value = true
   try {
     const result = await adminResources.save(props.item?.id, {
       ...fields.value,
+      platforms,
+      category: props.categories.find((existing) => existing.trim().toLowerCase() === category.toLowerCase()) ?? category,
       downloadUrl: software.value ? fields.value.downloadUrl : '',
       installerFileId: software.value ? installer.value?.id ?? null : null,
+      iconData: iconChange.value instanceof Blob ? await encodeIcon(iconChange.value) : iconChange.value,
     })
     emit('saved', result)
   } catch (failure) {
@@ -105,14 +156,29 @@ async function toggleInstaller() {
           <ElOption label="网页" value="WEB" />
         </ElSelect>
       </label>
-      <label>
+      <label class="category-field">
         <span>分类</span>
-        <ElSelect v-model="fields.category" aria-label="分类" filterable allow-create default-first-option
-          placeholder="选择或输入新分类" :disabled="busy">
+        <ElSelect v-model="categoryChoice" aria-label="分类" placeholder="请选择分类" :disabled="busy">
           <ElOption v-for="category in categories" :key="category" :label="category" :value="category" />
+          <ElOption label="自定义分类…" :value="CUSTOM_CATEGORY" />
         </ElSelect>
       </label>
-      <label><span>平台</span><ElInput v-model="fields.platforms" maxlength="255" placeholder="例如 Windows, macOS" :disabled="busy" /></label>
+      <label class="category-field">
+        <span>平台</span>
+        <ElSelect v-model="platformChoices" multiple aria-label="平台" placeholder="请选择平台" :disabled="busy">
+          <ElOption v-for="platform in platformOptions" :key="platform" :label="platform" :value="platform" />
+          <ElOption label="自定义平台…" :value="CUSTOM_PLATFORM" />
+        </ElSelect>
+      </label>
+      <label v-if="isCustomCategory" class="full-field">
+        <span>分类名称</span>
+        <ElInput ref="categoryInput" v-model="customCategory" maxlength="80" placeholder="输入分类名称" :disabled="busy" required />
+      </label>
+      <label v-if="isCustomPlatform" class="full-field">
+        <span>平台名称</span>
+        <ElInput ref="platformInput" v-model="customPlatform" maxlength="255" placeholder="输入平台名称" :disabled="busy" required />
+      </label>
+      <label><span>版本号</span><ElInput v-model="fields.version" maxlength="80" placeholder="选填，如 1.2.0" :disabled="busy" /></label>
       <label class="full-field">
         <span>简介</span>
         <ElInput v-model="fields.description" type="textarea" maxlength="500" :rows="3" :disabled="busy" required />
@@ -122,6 +188,9 @@ async function toggleInstaller() {
         <span>官方下载地址</span><ElInput v-model="fields.downloadUrl" maxlength="1024" placeholder="https://" :disabled="busy" />
       </label>
     </div>
+
+    <ToolIconEditor v-model="iconChange" v-model:busy="busy" :item="item" :installer="installer"
+      :software="software" :website-url="fields.websiteUrl" :download-url="software ? fields.downloadUrl : ''" />
 
     <section v-if="software" class="installer-section" aria-labelledby="installer-heading">
       <h3 id="installer-heading">本站安装包</h3>
@@ -152,6 +221,7 @@ async function toggleInstaller() {
 .resource-form, .form-fields, .form-fields label, .installer-section { display: grid; gap: 10px; min-width: 0; }
 .form-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .form-fields label { gap: 5px; font-weight: 600; }
+.category-field :deep(.el-select__input:focus-visible) { outline: none; }
 .full-field { grid-column: 1 / -1; }
 .installer-section { padding-block: 12px; border-block: 1px solid var(--color-border); overflow-wrap: anywhere; }
 .installer-section p { color: var(--color-muted); font-size: 13px; }

@@ -4,7 +4,7 @@ import { ElButton } from 'element-plus'
 import { computed, ref, watch } from 'vue'
 import { adminFilesApi } from './adminFilesApi'
 
-defineProps({ disabled: Boolean })
+defineProps({ disabled: Boolean, excludedFolderId: String })
 const model = defineModel({ type: String, default: null })
 const emit = defineEmits(['ready', 'error'])
 const trail = ref([{ id: null, name: '根目录' }])
@@ -15,6 +15,7 @@ const reload = ref(0)
 const current = computed(() => trail.value.at(-1))
 
 function browse(folder, index) {
+  emit('ready', false)
   trail.value = index === undefined ? [...trail.value, folder] : trail.value.slice(0, index + 1)
   model.value = folder.id
 }
@@ -61,8 +62,9 @@ watch([current, reload], async ([folder], _oldValue, onCleanup) => {
     </div>
     <ul v-else-if="children.length" class="folder-options">
       <li v-for="folder in children" :key="folder.id">
-        <button type="button" :disabled="disabled" @click="browse(folder)">
+        <button type="button" :disabled="disabled || folder.id === excludedFolderId" @click="browse(folder)">
           <Folder :size="16" aria-hidden="true" /> {{ folder.name }}
+          <small v-if="folder.id === excludedFolderId">正在移动</small>
         </button>
       </li>
     </ul>

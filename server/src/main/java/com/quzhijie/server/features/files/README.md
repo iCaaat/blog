@@ -21,6 +21,10 @@
 | --- | --- | --- |
 | GET | `/file-folders` | `parentId` 可省略，默认列出根目录下的文件夹 |
 | POST | `/file-folders` | JSON，`name` 和可选的 `parentId` |
+| GET | `/file-folders/{id}/path` | 从顶层目录到当前目录的路径，供面包屑和旧地址定位 |
+| PATCH | `/file-folders/{id}/name` | JSON，`name` |
+| PATCH | `/file-folders/{id}/parent` | JSON，`parentId` 为目标父目录 ID，传 `null` 移至根目录 |
+| DELETE | `/file-folders/{id}` | 删除空目录。有文件或子目录时返回 409，同一 ID 可安全重试 |
 | GET | `/files` | 当前目录的文件。支持 `folderId`、`q`、`purpose`、`page`、`size`，默认从根目录第 1 页开始，每页 20 条 |
 | POST | `/files` | Multipart，`file` 必填，可带 `folderId`、`purpose` |
 | GET | `/files/{id}` | 文件元数据、SHA-256 和可用的下载或预览链接 |
@@ -29,9 +33,14 @@
 | PATCH | `/files/{id}/visibility` | JSON，`visibility` 为 `PUBLIC` 或 `PRIVATE` |
 | DELETE | `/files/{id}` | 删除文件。同一 ID 可安全重试 |
 | GET、HEAD | `/files/{id}/download` | 附件下载，保留中文文件名 |
+| GET | `/files/{id}/icon` | 管理员读取 EXE 的 64×64 PNG 图标，无图标时返回 404 |
 | GET、HEAD | `/files/{id}/preview` | 通过校验的 PNG、JPEG、GIF 在浏览器内显示 |
 
 `purpose` 默认是 `GENERAL`，另有 `ARTICLE_IMAGE`、`ARTICLE_ATTACHMENT`、`SOFTWARE`、`DOCUMENT`。图片校验依据实际内容。普通文件及安装包以附件方式下载。
+
+执行 `database/tables/file_icons.sql` 启用 EXE 图标缓存。新上传的 EXE 在保存后提取，已有文件在第一次请求图标时提取。解析只读取 PE 图标资源，支持 PE32、PE32+、PNG 和常见未压缩的位图图标。无图标的结果也会缓存，读取或缓存出错时使用通用图标。文件本体继续由 `FileStorage` 保存。
+
+文件夹移动校验目标路径，禁止移动到自身或下级目录。重命名和移动保留目录及文件 ID，原有文件链接继续可用。目录删除通过现有外键检查，正在上传或删除中的文件也会占用目录。
 
 ## 公开访问
 

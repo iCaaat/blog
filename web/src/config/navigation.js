@@ -39,7 +39,7 @@ export const moduleGroups = [
       {
         id: 'files',
         name: '个人文件',
-        description: '浏览和归档自己的文件。',
+        description: '登录后浏览和下载个人文件。',
         icon: FolderOpen,
         cover: `${images}/forest.jpg`,
         to: { name: 'files' },

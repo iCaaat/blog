@@ -8,6 +8,7 @@ defineProps({
   viewMode: { type: String, required: true },
   folderLink: { type: Function, required: true },
   fileTypes: { type: Object, required: true },
+  iconFor: { type: Function, default: () => undefined },
 })
 const emit = defineEmits(['open'])
 </script>
@@ -51,7 +52,8 @@ const emit = defineEmits(['open'])
         <td>
           <button class="item-link" type="button" :aria-label="file.name" @click="emit('open', file)">
             <span class="item-icon">
-              <component :is="fileTypes[file.kind].icon" :size="19" aria-hidden="true" />
+              <img v-if="iconFor(file)" class="embedded-icon" :src="iconFor(file)" alt="" />
+              <component v-else :is="fileTypes[file.kind].icon" :size="19" aria-hidden="true" />
             </span>
             <span class="item-copy">
               <span class="item-name">{{ file.name }}</span>
@@ -88,6 +90,7 @@ const emit = defineEmits(['open'])
       <button class="tile-entry" type="button" :aria-label="file.name" @click="emit('open', file)">
         <span class="tile-visual">
           <img v-if="file.src" :src="file.src" alt="" loading="lazy" />
+          <img v-else-if="iconFor(file)" class="embedded-icon" :src="iconFor(file)" alt="" />
           <component v-else :is="fileTypes[file.kind].icon" :size="38" aria-hidden="true" />
         </span>
         <span class="tile-caption">
@@ -179,6 +182,8 @@ const emit = defineEmits(['open'])
 }
 .tile-visual.folder-visual { background: var(--color-accent-soft); color: var(--color-accent); }
 .tile-visual img { width: 100%; height: 100%; min-height: 0; object-fit: cover; }
+.item-icon .embedded-icon { width: 25px; height: 25px; object-fit: contain; }
+.tile-visual .embedded-icon { width: min(64px, 65%); height: auto; aspect-ratio: 1; object-fit: contain; }
 .tile-caption { display: grid; gap: 3px; padding: 8px 10px 10px; }
 .tile-meta { color: var(--color-muted); font-size: 12px; }
 .tile-actions { position: absolute; inset: 6px 6px auto auto; }

@@ -15,6 +15,7 @@ public class ToolResource {
     private String category;
     private String description;
     private String platforms;
+    private String version;
     private String websiteUrl;
     private String downloadUrl;
     private String installerFileId;

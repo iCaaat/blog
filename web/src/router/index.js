@@ -4,6 +4,7 @@ import PostsView from '../features/blog/PostsView.vue'
 import PostView from '../features/blog/PostView.vue'
 import HubView from '../features/hub/HubView.vue'
 import { adminSession } from '../features/admin/adminSession.js'
+import { adminDestination } from '../features/admin/adminDestination.js'
 
 const router = createRouter({
   history: createWebHashHistory(import.meta.env.BASE_URL),
@@ -22,7 +23,7 @@ const router = createRouter({
       path: '/files',
       name: 'files',
       component: () => import('../features/files/FilesView.vue'),
-      meta: { nav: 'hub', title: '个人文件' },
+      meta: { nav: 'hub', title: '个人文件', requiresAdmin: true },
     },
     {
       path: '/admin',
@@ -73,7 +74,14 @@ const router = createRouter({
   },
 })
 
-router.beforeEach(async (to) => {
+router.beforeEach(async (to, from) => {
+  if (to.name === 'admin-login' && !from.meta.requiresAdmin) {
+    try {
+      if (await adminSession.restore()) return adminDestination(router, to.query.redirect)
+    } catch {
+      // Keep the login form available when the session service is unreachable.
+    }
+  }
   if (!to.meta.requiresAdmin) return true
   try {
     if (await adminSession.restore()) return true

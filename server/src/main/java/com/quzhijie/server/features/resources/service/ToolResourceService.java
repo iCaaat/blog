@@ -4,12 +4,15 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.quzhijie.server.features.files.entity.StoredFile;
 import com.quzhijie.server.features.files.enums.FilePurpose;
 import com.quzhijie.server.features.files.enums.FileVisibility;
+import com.quzhijie.server.features.files.service.FileIconService;
 import com.quzhijie.server.features.files.service.StoredFileService;
 import com.quzhijie.server.features.resources.dto.AdminToolResourceItem;
 import com.quzhijie.server.features.resources.dto.ToolResourceItem;
 import com.quzhijie.server.features.resources.dto.ToolResourceWrite;
 import com.quzhijie.server.features.resources.entity.ToolResource;
 import com.quzhijie.server.features.resources.entity.ToolResource.Type;
+import com.quzhijie.server.features.resources.entity.ToolResourceIcon;
+import com.quzhijie.server.features.resources.mapper.ToolResourceIconMapper;
 import com.quzhijie.server.features.resources.mapper.ToolResourceMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -22,23 +25,29 @@ import java.net.URI;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 public class ToolResourceService {
     private final ToolResourceMapper resources;
     private final StoredFileService files;
+    private final ToolResourceIconMapper icons;
+    private final FileIconService fileIcons;
 
     @Transactional(readOnly = true)
     public List<ToolResourceItem> publicList() {
         var entries = list(true);
         var installers = installers(entries);
+        var customIcons = customIconIds(entries);
         return entries.stream().map(entry -> {
             var file = installer(entry, installers);
-            String download = file != null && FileVisibility.PUBLIC.name().equals(file.getVisibility())
-                    ? file.getId() : null;
-            return ToolResourceItem.from(entry, download);
+            String download = publiclyAvailable(file) ? file.getId() : null;
+            boolean hasIcon = customIcons.contains(entry.getId())
+                    || (download != null && FileIconService.supports(file.getOriginalName()));
+            return ToolResourceItem.from(entry, download, hasIcon ? "/api/resources/" + entry.getId() + "/icon" : null);
         }).toList();
     }
 
@@ -46,8 +55,9 @@ public class ToolResourceService {
     public List<AdminToolResourceItem> adminList() {
         var entries = list(false);
         var installers = installers(entries);
+        var customIcons = customIconIds(entries);
         return entries.stream().map(entry ->
-                AdminToolResourceItem.from(entry, installer(entry, installers))).toList();
+                AdminToolResourceItem.from(entry, installer(entry, installers), customIcons.contains(entry.getId()))).toList();
     }
 
     @Transactional
@@ -56,7 +66,7 @@ public class ToolResourceService {
         entry.setId(UUID.randomUUID().toString());
         StoredFile installer = apply(entry, request);
         resources.insert(entry);
-        return AdminToolResourceItem.from(entry, installer);
+        return AdminToolResourceItem.from(entry, installer, saveIcon(entry.getId(), request.iconData()));
     }
 
     @Transactional
@@ -70,10 +80,11 @@ public class ToolResourceService {
                 .set(ToolResource::getCategory, entry.getCategory())
                 .set(ToolResource::getDescription, entry.getDescription())
                 .set(ToolResource::getPlatforms, entry.getPlatforms())
+                .set(ToolResource::getVersion, entry.getVersion())
                 .set(ToolResource::getWebsiteUrl, entry.getWebsiteUrl())
                 .set(ToolResource::getDownloadUrl, entry.getDownloadUrl())
                 .set(ToolResource::getInstallerFileId, entry.getInstallerFileId()));
-        return AdminToolResourceItem.from(entry, installer);
+        return AdminToolResourceItem.from(entry, installer, saveIcon(id, request.iconData()));
     }
 
     @Transactional
@@ -82,7 +93,60 @@ public class ToolResourceService {
         resources.update(Wrappers.<ToolResource>lambdaUpdate()
                 .eq(ToolResource::getId, id).set(ToolResource::isVisible, visible));
         entry.setVisible(visible);
-        return AdminToolResourceItem.from(entry, installer(entry, installers(List.of(entry))));
+        return AdminToolResourceItem.from(entry, installer(entry, installers(List.of(entry))), hasCustomIcon(id));
+    }
+
+    public byte[] publicIcon(String id) {
+        ToolResource entry = resources.selectById(id);
+        if (entry == null || !entry.isVisible()) return null;
+        return resolveIcon(entry);
+    }
+
+    public int setAllVisible(boolean visible) {
+        return resources.update(Wrappers.<ToolResource>lambdaUpdate()
+                .eq(ToolResource::isVisible, !visible).set(ToolResource::isVisible, visible));
+    }
+
+    public byte[] adminIcon(String id) {
+        ToolResource entry = resources.selectById(id);
+        return entry == null ? null : resolveIcon(entry);
+    }
+
+    public void delete(String id) {
+        resources.deleteById(id);
+    }
+
+    private byte[] resolveIcon(ToolResource entry) {
+        var custom = icons.selectById(entry.getId());
+        if (custom != null) return custom.getPng();
+        var file = installer(entry, installers(List.of(entry)));
+        return publiclyAvailable(file) ? fileIcons.get(file) : null;
+    }
+
+    private boolean saveIcon(String id, String encoded) {
+        // Omit the field to preserve the icon. An empty value restores the automatic icon.
+        if (encoded == null) return hasCustomIcon(id);
+        if (encoded.isEmpty()) {
+            icons.deleteById(id);
+            return false;
+        }
+        icons.save(id, ToolIconImage.normalize(encoded));
+        return true;
+    }
+
+    private boolean hasCustomIcon(String id) {
+        return icons.exists(Wrappers.<ToolResourceIcon>lambdaQuery().eq(ToolResourceIcon::getResourceId, id));
+    }
+
+    private Set<String> customIconIds(List<ToolResource> entries) {
+        if (entries.isEmpty()) return Set.of();
+        return icons.selectList(Wrappers.<ToolResourceIcon>lambdaQuery().select(ToolResourceIcon::getResourceId)
+                        .in(ToolResourceIcon::getResourceId, entries.stream().map(ToolResource::getId).toList()))
+                .stream().map(ToolResourceIcon::getResourceId).collect(Collectors.toSet());
+    }
+
+    private static boolean publiclyAvailable(StoredFile file) {
+        return file != null && FileVisibility.PUBLIC.name().equals(file.getVisibility());
     }
 
     private List<ToolResource> list(boolean publicOnly) {
@@ -134,6 +198,7 @@ public class ToolResourceService {
         entry.setCategory(request.category().strip());
         entry.setDescription(request.description().strip());
         entry.setPlatforms(request.platforms() == null ? "" : request.platforms().strip());
+        entry.setVersion(StringUtils.hasText(request.version()) ? request.version().strip() : null);
         entry.setWebsiteUrl(website);
         entry.setDownloadUrl(download);
         entry.setInstallerFileId(fileId);

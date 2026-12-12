@@ -1,7 +1,7 @@
 package com.quzhijie.server.features.auth.dto;
 
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.Pattern;
 
-public record RefreshTokenRequest(@NotBlank @Size(max = 4096) String refreshToken) {
+public record RefreshTokenRequest(@Size(max = 4096) @Pattern(regexp = "\\S+") String refreshToken) {
 }
