@@ -48,7 +48,8 @@ SHOW DATABASES;
 | 8 | `seed/01_工具收藏示例.sql` | 初始化工具收藏的六条示例，按需执行 |
 | 9 | `tables/file_icons.sql` | 创建应用图标缓存表，引用文件元数据表 |
 | 10 | `tables/tool_resource_icons.sql` | 创建工具收藏的自定义图标表 |
-| 11 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
+| 11 | `tables/diary_entries.sql` | 创建日记表 |
+| 12 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
 
 第 1、2 步由初始化账号执行。后续建表和校验使用 `blog`。为已有库增加文件功能时，按第 5、6 步依次执行。已有文件功能的数据库接入工具收藏时，直接执行第 7 步，需迁入前台示例时执行第 8 步。
 
@@ -68,6 +69,16 @@ SHOW DATABASES;
 - `blog` 是当前唯一项目账号，拥有 `blog.*` 的全部权限，用于后端连接和数据库管理。
 
 后台登录账号存放在 `admin_users` 表中，MySQL 连接继续使用 `blog`。管理员通过数据库单独初始化，密码保存为 BCrypt 哈希。初始化 SQL 只负责表结构。
+
+## diary_entries 表
+
+已有库升级时，在部署支持日记的后端之前，以 `blog` 账号执行一次
+[`tables/diary_entries.sql`](tables/diary_entries.sql)。不需要修改文章表或导入前端示例。
+执行 `SHOW CREATE TABLE blog.diary_entries;` 检查主键和状态约束。
+
+每个自然日一篇，日期不做时区转换。正文按纯文本保存。新建时状态为 `draft`，仅管理员可见。
+发布后状态为 `published`，撤回后恢复草稿，方可再次编辑。每次写入都会增加版本号，防止旧页面覆盖更新。
+同一天存在已发布日记时优先展示真实内容，撤回后恢复该日原有的静态示例。
 
 ## posts 表
 

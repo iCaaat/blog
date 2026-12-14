@@ -1,6 +1,6 @@
 <script setup>
 import { onMounted, onUnmounted, ref } from 'vue'
-import { ArrowRight, Compass } from '@lucide/vue'
+import { ArrowRight, Compass, Feather, LayoutGrid } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 import ModuleCard from '../../components/ModuleCard.vue'
 import { moduleGroups } from '../../config/navigation'
@@ -24,8 +24,17 @@ const heroImage = `${import.meta.env.BASE_URL}images/mountain-lake.jpg`
 <template>
   <div class="home-page">
     <header class="home-hero">
+      <img class="hero-image" :src="heroImage" alt="山峰和湖边小屋倒映在水面上" fetchpriority="high" />
+      <svg class="postmark" viewBox="0 0 150 92" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+        <circle cx="104" cy="46" r="43" />
+        <circle cx="104" cy="46" r="38" stroke-dasharray="2 3" />
+        <circle cx="116" cy="31" r="6" />
+        <path d="M74 54l22-28 13 18 7-5 17 15H74zm13-16 7 1 4-4 5 2M109 44l-8 10M82 60h44m-36 6h28" />
+        <path d="M2 38c21-15 34 13 60-2M2 46c21-15 34 13 59-2M2 54c21-15 34 13 60-2" />
+      </svg>
       <div class="hero-copy">
         <h1>山间来信</h1>
+        <p>写写代码，读读书，记下寻常日子。</p>
         <div class="hero-actions">
           <RouterLink class="hero-button hero-primary" :to="{ name: 'posts' }">
             浏览文章 <ArrowRight :size="17" aria-hidden="true" />
@@ -35,107 +44,136 @@ const heroImage = `${import.meta.env.BASE_URL}images/mountain-lake.jpg`
           </RouterLink>
         </div>
       </div>
-      <img class="hero-image" :src="heroImage" alt="山峰和湖边小屋倒映在水面上" fetchpriority="high" />
     </header>
+
+    <section v-if="recentPosts.length" class="home-recent" aria-labelledby="recent-heading">
+      <div class="section-heading">
+        <h2 id="recent-heading"><Feather :size="21" aria-hidden="true" />最近更新</h2>
+        <RouterLink class="text-link" :to="{ name: 'posts' }">全部文章 <ArrowRight :size="16" aria-hidden="true" /></RouterLink>
+      </div>
+      <ul class="recent-list">
+        <PostRow v-for="post in recentPosts" :key="post.slug" :post="post" preview />
+      </ul>
+    </section>
 
     <section v-if="shortcuts.length" class="home-shortcuts" aria-labelledby="shortcuts-heading">
       <div class="section-heading">
-        <h2 id="shortcuts-heading">常用入口</h2>
+        <h2 id="shortcuts-heading"><LayoutGrid :size="21" aria-hidden="true" />常用入口</h2>
         <RouterLink class="text-link" :to="{ name: 'hub' }">全部模块 <ArrowRight :size="16" aria-hidden="true" /></RouterLink>
       </div>
       <div class="shortcut-grid">
         <ModuleCard v-for="entry in shortcuts" :key="entry.id" :entry="entry" variant="cover" />
       </div>
     </section>
-
-    <section v-if="recentPosts.length" class="home-recent" aria-labelledby="recent-heading">
-      <div class="section-heading">
-        <h2 id="recent-heading">最近更新</h2>
-      </div>
-      <ul class="post-list">
-        <PostRow v-for="post in recentPosts" :key="post.slug" :post="post" />
-      </ul>
-    </section>
   </div>
 </template>
 
 <style scoped>
-.home-page { padding-bottom: clamp(42px, 6vw, 80px); }
+.home-page { padding-block: clamp(18px, 2vw, 28px) clamp(44px, 6vw, 80px); }
 .home-hero {
+  position: relative;
+  isolation: isolate;
   display: grid;
-  grid-template-columns: minmax(0, .87fr) minmax(0, 1.13fr);
-  align-items: center;
-  gap: clamp(28px, 5vw, 76px);
-  margin-block: 46px 56px;
+  align-items: end;
+  min-height: clamp(350px, 33vw, 436px);
+  padding: clamp(32px, 4.6vw, 62px);
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  color: #fffdf5;
+  background: #22392f;
 }
-.hero-copy::before {
-  display: block;
-  width: 38px;
-  height: 2px;
-  margin-bottom: 24px;
-  background: var(--color-accent);
+.hero-image, .home-hero::after {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  z-index: -1;
+}
+.hero-image { object-fit: cover; object-position: 50% 81%; }
+.home-hero::after {
   content: '';
+  background: linear-gradient(90deg, rgb(10 31 26 / 64%), transparent 68%),
+              linear-gradient(0deg, rgb(6 24 22 / 30%), transparent 72%);
 }
-.hero-copy h1 {
-  font-size: clamp(44px, 5.4vw, 78px);
-  line-height: 1.15;
-  letter-spacing: .055em;
+.postmark {
+  position: absolute;
+  width: clamp(100px, 11vw, 146px);
+  top: 8%;
+  right: 3%;
+  transform: rotate(12deg);
+  opacity: .8;
 }
-.hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+.hero-copy h1 { font-size: clamp(52px, 5.3vw, 74px); line-height: 1.2; letter-spacing: .09em; }
+.hero-copy p { margin-top: 12px; font-size: 17px; letter-spacing: .07em; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 30px; }
 .hero-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 43px;
-  padding-inline: 14px;
-  border: 1px solid var(--color-border);
+  gap: 10px;
+  min-height: 44px;
+  padding-inline: 20px;
+  border: 1px solid rgb(255 253 245 / 66%);
   border-radius: 6px;
   font-size: 14px;
   font-weight: 700;
 }
-.hero-primary {
-  border-color: var(--color-accent);
-  color: var(--color-on-accent);
-  background: var(--color-accent);
+.hero-button:focus-visible { outline-color: #fff; }
+.hero-primary { color: #1f3b2e; background: #fffdf5; }
+.hero-primary:hover { background: #e1ebde; }
+.hero-secondary { background: rgb(10 31 26 / 32%); }
+.hero-secondary:hover { background: rgb(10 31 26 / 70%); }
+
+.home-page section { margin-top: clamp(32px, 3.5vw, 48px); }
+.section-heading, .section-heading h2 { display: flex; align-items: center; }
+.section-heading { gap: 20px; margin-bottom: 22px; }
+.section-heading::after {
+  flex: 1;
+  height: 1px;
+  background: var(--color-border);
+  content: '';
 }
-.hero-primary:hover { filter: brightness(1.12); }
-.hero-secondary { color: var(--color-accent); background: var(--color-surface); }
-.hero-secondary:hover { border-color: var(--color-accent); }
-.hero-image {
-  aspect-ratio: 1.61;
-  border-radius: var(--radius-card);
-  background: var(--color-image-placeholder);
-  object-fit: cover;
-  object-position: 50% 46%;
+.section-heading h2 { gap: 10px; font-size: clamp(20px, 2vw, 24px); letter-spacing: .04em; }
+.section-heading h2 svg { color: var(--color-accent); }
+.section-heading .text-link { order: 1; }
+.recent-list {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  padding: 0;
+  list-style: none;
 }
-.home-shortcuts + .home-recent { margin-top: clamp(34px, 5vw, 60px); }
-.section-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 20px;
+.recent-list li:not(:last-child) { padding-right: clamp(20px, 3vw, 44px); }
+.recent-list li + li {
+  padding-left: clamp(20px, 3vw, 44px);
+  border-left: 1px solid var(--color-border);
 }
-.section-heading h2 { font-size: clamp(23px, 2.5vw, 32px); }
-.home-shortcuts .section-heading { padding-bottom: 14px; border-bottom: 1px solid var(--color-border); }
 .shortcut-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(16px, 2vw, 26px);
 }
 
-@media (min-width: 960px) {
-  .shortcut-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
 @media (max-width: 680px) {
-  .home-hero { grid-template-columns: 1fr; gap: 22px; margin-block: 30px 36px; }
-  .hero-copy h1 { font-size: clamp(38px, 9.5vw, 52px); }
-  .hero-copy::before { margin-bottom: 15px; }
-  .hero-actions { margin-top: 15px; }
-  .hero-image { aspect-ratio: 1.73; }
-  .section-heading { margin-bottom: 12px; }
-  .home-shortcuts .section-heading { padding-bottom: 10px; }
-  .shortcut-grid { grid-template-columns: 1fr; gap: 12px; }
+  .home-hero {
+    min-height: clamp(340px, 96vw, 405px);
+    padding: 26px clamp(16px, 6vw, 32px);
+  }
+  .hero-image { object-position: 63% 65%; }
+  .home-hero::after { background: linear-gradient(0deg, rgb(5 23 19 / 86%), rgb(5 23 19 / 48%) 48%, transparent 85%); }
+  .postmark { width: 88px; top: 6%; right: 6%; filter: drop-shadow(0 1px 2px #25352d); }
+  .hero-copy h1 { font-size: clamp(38px, 11vw, 52px); }
+  .hero-copy p { font-size: clamp(13px, 3.7vw, 16px); margin-top: 8px; letter-spacing: .02em; }
+  .hero-actions { gap: 10px; margin-top: 20px; }
+  .hero-button { padding-inline: 13px; gap: 6px; }
+  .section-heading { gap: 12px; margin-bottom: 16px; }
+  .section-heading h2 { gap: 7px; }
+  .section-heading .text-link { font-size: 13px; }
+  .recent-list, .shortcut-grid { display: block; }
+  .recent-list li:not(:last-child), .recent-list li + li { padding: 0; border: none; }
+  .recent-list li + li, .shortcut-grid > * + * {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--color-border);
+  }
 }
 </style>

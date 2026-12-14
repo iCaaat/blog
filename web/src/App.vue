@@ -11,7 +11,7 @@ const links = [
 </script>
 
 <template>
-  <RouterView v-if="$route.meta.layout === 'admin'" />
+  <RouterView v-if="$route.meta.layout === 'admin' || $route.meta.layout === 'diary'" />
   <div v-else class="site-shell">
     <header class="site-header">
       <div class="container header-inner">

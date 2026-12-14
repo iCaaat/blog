@@ -78,28 +78,33 @@ html[data-theme='magazine'] .module-card--compact.module-featured :is(p, .module
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: auto 1fr;
   align-items: start;
-  overflow: hidden;
+  gap: 14px 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 .module-cover {
   grid-column: 1 / -1;
-  aspect-ratio: 2.18;
+  aspect-ratio: 2.4;
+  border-radius: var(--radius-card);
   background: var(--color-image-placeholder);
   object-fit: cover;
 }
-.module-card--cover > .module-icon { margin: 16px 16px 0; }
-.module-card--cover .module-copy { grid-row: 2; padding: 15px 0 17px 17px; }
-.module-card--cover :is(.module-status, .module-action) {
-  grid-area: 2 / 2;
-  align-self: end;
-  margin: 0 15px 17px 8px;
-}
-.module-card--cover .module-status {
-  padding: 2px 8px;
-  border: 1px solid var(--color-border);
-  border-radius: 99px;
-}
+.module-card--cover > .module-icon { grid-column: 1 / -1; }
+.module-card--cover :is(.module-status, .module-action) { margin-top: 3px; }
+.module-card--cover.module-available:hover h3 { color: var(--color-accent); text-decoration: underline; text-underline-offset: 4px; }
+.module-card--cover.module-available:hover .module-cover { filter: brightness(1.08); }
+.module-card--cover p { text-wrap: balance; }
 
 @media (max-width: 680px) {
+  .module-card--cover {
+    grid-template-columns: clamp(74px, 23vw, 114px) minmax(0, 1fr) auto;
+    grid-template-rows: auto;
+    align-items: center;
+    gap: 12px;
+  }
+  .module-card--cover > :is(.module-cover, .module-icon) { grid-column: 1; }
+  .module-cover { aspect-ratio: 1.18; }
   .module-card--compact { padding: 13px 12px; gap: 10px; }
   .module-icon { width: 36px; height: 36px; }
   .module-copy h3 { font-size: 17px; }

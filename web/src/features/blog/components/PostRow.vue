@@ -2,14 +2,17 @@
 import { ArrowUpRight } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 
-defineProps({ post: { type: Object, required: true } })
+defineProps({
+  post: { type: Object, required: true },
+  preview: Boolean,
+})
 </script>
 
 <template>
   <li>
-    <RouterLink class="post-row" :to="{ name: 'post', params: { slug: post.slug } }">
+    <RouterLink class="post-row" :class="{ 'post-preview': preview }" :to="{ name: 'post', params: { slug: post.slug } }">
       <time :datetime="post.publishedAt ?? post.date">{{ (post.publishedAt ?? post.date).slice(0, 10).replaceAll('-', '.') }}</time>
-      <div>
+      <div class="post-copy">
         <div class="post-row-title">{{ post.title }}</div>
         <p>{{ post.excerpt }}</p>
       </div>
@@ -39,5 +42,25 @@ defineProps({ post: { type: Object, required: true } })
   .post-row time { grid-column: 1 / -1; }
   .post-row p { display: none; }
   .post-row-title { font-size: 16px; }
+}
+.post-preview {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px 12px;
+  padding: 0;
+  border: none;
+  overflow-wrap: anywhere;
+}
+.post-preview time { grid-area: 1 / 1; font-size: 13px; }
+.post-preview .topic-label { grid-area: 1 / 2; justify-self: start; }
+.post-preview svg { grid-area: 1 / 3; }
+.post-preview .post-copy { grid-column: 1 / -1; }
+.post-preview .post-row-title { font-size: clamp(18px, 1.7vw, 21px); line-height: 1.5; }
+.post-preview p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: 6px;
+  font-size: 14px;
 }
 </style>

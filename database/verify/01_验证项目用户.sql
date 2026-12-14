@@ -7,6 +7,8 @@ SHOW CREATE DATABASE blog;
 
 SHOW CREATE TABLE blog.posts;
 
+SHOW CREATE TABLE blog.diary_entries;
+
 SHOW GRANTS FOR CURRENT_USER;
 
 SELECT slug

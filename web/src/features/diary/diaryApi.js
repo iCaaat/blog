@@ -1,0 +1,22 @@
+import { request } from '../../api/http.js'
+import { adminSession } from '../admin/adminSession.js'
+
+const base = '/admin/diary'
+
+export const listPublished = signal => request('/diary', { signal })
+export const readPublished = (date, signal) => request(`/diary/${encodeURIComponent(date)}`, { signal })
+export const listDiaries = signal => adminSession.request(base, { signal })
+export const readDiary = (date, signal) => adminSession.request(`${base}/${encodeURIComponent(date)}`, { signal })
+
+export function saveDiary(date, draft) {
+  return adminSession.request(`${base}/${encodeURIComponent(date)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(draft),
+  })
+}
+
+export function changePublication({ date, revision }, publish) {
+  const action = publish ? 'publish' : 'unpublish'
+  return adminSession.request(`${base}/${encodeURIComponent(date)}/${action}?revision=${revision}`, { method: 'POST' })
+}

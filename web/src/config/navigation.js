@@ -1,4 +1,4 @@
-import { BookOpen, FileText, FolderOpen, Library } from '@lucide/vue'
+import { BookOpen, FileText, FolderOpen, Library, NotebookPen } from '@lucide/vue'
 
 const images = `${import.meta.env.BASE_URL}images`
 
@@ -15,6 +15,13 @@ export const moduleGroups = [
         to: { name: 'posts' },
         featured: true,
         showOnHome: true,
+      },
+      {
+        id: 'diary',
+        name: '日记',
+        description: '翻开林间手记，按月份读日常短记。',
+        icon: NotebookPen,
+        to: { name: 'diary' },
       },
       {
         id: 'resources',

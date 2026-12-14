@@ -14,6 +14,12 @@ const router = createRouter({
     { path: '/posts/:slug', name: 'post', component: PostView, meta: { nav: 'posts' } },
     { path: '/hub', name: 'hub', component: HubView, meta: { nav: 'hub', title: '站点导航' } },
     {
+      path: '/diary',
+      name: 'diary',
+      component: () => import('../features/diary/DiaryView.vue'),
+      meta: { nav: 'hub', layout: 'diary', title: '林间手记 · 日记' },
+    },
+    {
       path: '/resources',
       name: 'resources',
       component: () => import('../features/resources/ResourcesView.vue'),
@@ -35,6 +41,12 @@ const router = createRouter({
           name: 'admin-posts',
           component: () => import('../features/admin/AdminPostsView.vue'),
           meta: { title: '文章管理' },
+        },
+        {
+          path: 'diary',
+          name: 'admin-diary',
+          component: () => import('../features/diary/AdminDiaryView.vue'),
+          meta: { title: '写日记' },
         },
         {
           path: 'editor/:id?',
@@ -70,7 +82,7 @@ const router = createRouter({
       const heading = document.getElementById(to.hash.slice(1))
       if (heading) return { el: heading, top: 32 }
     }
-    if (to.path !== from.path) return { top: 0 }
+    if (to.path !== from.path || (to.name === 'diary' && to.query.date !== from.query.date)) return { top: 0 }
   },
 })
 

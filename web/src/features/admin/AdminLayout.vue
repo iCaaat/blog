@@ -1,5 +1,5 @@
 <script setup>
-import { ArrowUpRight, BookOpen, FileText, Folder, Library, LogOut, SquarePen } from '@lucide/vue'
+import { ArrowUpRight, BookOpen, FileText, Folder, Library, LogOut, NotebookPen, SquarePen } from '@lucide/vue'
 import { ElMessage } from 'element-plus'
 import 'element-plus/es/components/message/style/css'
 import { RouterLink, RouterView } from 'vue-router'
@@ -10,6 +10,7 @@ import { useRouter } from 'vue-router'
 const links = [
   { label: '文章管理', name: 'admin-posts', icon: FileText },
   { label: '新建文章', name: 'admin-editor', icon: SquarePen },
+  { label: '写日记', name: 'admin-diary', icon: NotebookPen },
   { label: '个人文件', name: 'admin-files', icon: Folder },
   { label: '工具收藏', name: 'admin-resources', icon: Library },
 ]

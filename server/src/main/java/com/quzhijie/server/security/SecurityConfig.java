@@ -52,6 +52,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.HEAD, "/api/posts/*/images/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/resources", "/api/resources/*/icon").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/api/resources", "/api/resources/*/icon").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/diary", "/api/diary/*").permitAll()
+                        .requestMatchers(HttpMethod.HEAD, "/api/diary", "/api/diary/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/files/*/download", "/api/files/*/preview").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/api/files/*/download", "/api/files/*/preview").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
