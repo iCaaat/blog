@@ -164,14 +164,14 @@ async function toggleInstaller() {
           <ElOption label="网页" value="WEB" />
         </ElSelect>
       </label>
-      <label class="category-field">
+      <label>
         <span>分类</span>
         <ElSelect v-model="categoryChoice" aria-label="分类" placeholder="请选择分类" :disabled="busy">
           <ElOption v-for="category in categories" :key="category" :label="category" :value="category" />
           <ElOption label="自定义分类…" :value="CUSTOM_CATEGORY" />
         </ElSelect>
       </label>
-      <label class="category-field">
+      <label>
         <span>平台</span>
         <ElSelect v-model="platformChoices" multiple aria-label="平台" placeholder="请选择平台" :disabled="busy">
           <ElOption v-for="platform in platformOptions" :key="platform" :label="platform" :value="platform" />
@@ -236,7 +236,6 @@ async function toggleInstaller() {
 .resource-form, .form-fields, .form-fields label, .installer-section { display: grid; gap: 10px; min-width: 0; }
 .form-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .form-fields label { gap: 5px; font-weight: 600; }
-.category-field :deep(.el-select__input:focus-visible) { outline: none; }
 .full-field { grid-column: 1 / -1; }
 .installer-section { padding-block: 12px; border-block: 1px solid var(--color-border); overflow-wrap: anywhere; }
 .installer-section p { color: var(--color-muted); font-size: 13px; }

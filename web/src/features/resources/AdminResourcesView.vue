@@ -268,6 +268,15 @@ onBeforeRouteLeave(() => !editorBusy.value)
 .resource-toolbar { flex-wrap: wrap; padding: 14px 16px; color: var(--color-muted); font-size: 13px; }
 .resource-toolbar .el-input { width: min(310px, 100%); }
 .tag-filter { width: min(150px, 100%); }
+:is(.tag-filter, .resource-form) :deep(.el-select__wrapper.is-focused .el-select__input:focus-visible) {
+  outline: none;
+}
+@media (forced-colors: active) {
+  :is(.tag-filter, .resource-form) :deep(.el-select__wrapper.is-focused) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
 .bulk-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
 .bulk-actions :deep(.el-button) { margin: 0; }
 .resource-list { list-style: none; padding: 0; margin: 0; }
