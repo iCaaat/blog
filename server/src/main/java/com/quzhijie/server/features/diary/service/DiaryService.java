@@ -3,8 +3,11 @@ package com.quzhijie.server.features.diary.service;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.quzhijie.server.features.diary.dto.DiaryDraft;
 import com.quzhijie.server.features.diary.dto.DiaryResponse;
+import com.quzhijie.server.features.diary.dto.NoteDraft;
 import com.quzhijie.server.features.diary.entity.DiaryEntry;
+import com.quzhijie.server.features.diary.entity.DiaryNote;
 import com.quzhijie.server.features.diary.mapper.DiaryMapper;
+import com.quzhijie.server.features.diary.mapper.DiaryNoteMapper;
 import com.quzhijie.server.features.files.enums.FilePurpose;
 import com.quzhijie.server.features.files.service.StoredFileService;
 import lombok.RequiredArgsConstructor;
@@ -15,7 +18,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -27,6 +33,7 @@ public class DiaryService {
     private static final Pattern IMAGE = Pattern.compile(
             "!\\[(?:[^\\[\\]\\\\\\r\\n]|\\\\[\\\\\\[\\]]){0,120}\\]\\(diary-(?:photo|sticker):([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\\)");
     private final DiaryMapper mapper;
+    private final DiaryNoteMapper notes;
     private final StoredFileService files;
 
     private Set<String> imageIds(String body) {
@@ -42,44 +49,131 @@ public class DiaryService {
         }
     }
 
+    @Transactional(readOnly = true)
     public StoredFileService.FileContent publishedImage(LocalDate date, String fileId) {
-        if (!imageIds(read(date).body()).contains(fileId)) throw missing();
+        var day = read(date);
+        if (!imageIds(day.body()).contains(fileId) && day.notes().stream()
+                .noneMatch(note -> imageIds(note.body()).contains(fileId))) throw missing();
         return files.content(fileId, false, true, FilePurpose.DIARY_IMAGE);
     }
 
     public List<DiaryResponse.PublicSummary> published() {
-        return mapper.selectList(Wrappers.<DiaryEntry>lambdaQuery()
-                .select(DiaryEntry::getEntryDate, DiaryEntry::getTitle)
-                .eq(DiaryEntry::getStatus, "published")
-                .orderByDesc(DiaryEntry::getEntryDate)).stream()
-                .map(e -> new DiaryResponse.PublicSummary(e.getEntryDate(), e.getTitle())).toList();
+        return mapper.publicIndex();
     }
 
+    private List<DiaryNote> notesFor(LocalDate date, boolean publishedOnly) {
+        return notes.selectList(Wrappers.<DiaryNote>lambdaQuery()
+                .eq(DiaryNote::getEntryDate, date)
+                .eq(publishedOnly, DiaryNote::getStatus, "published")
+                .orderByAsc(DiaryNote::getRecordedAt, DiaryNote::getId));
+    }
+
+    @Transactional(readOnly = true)
     public DiaryResponse.Published read(LocalDate date) {
-        var entry = mapper.selectOne(Wrappers.<DiaryEntry>lambdaQuery()
-                .eq(DiaryEntry::getEntryDate, date).eq(DiaryEntry::getStatus, "published"));
+        var entry = mapper.selectById(date);
         if (entry == null) throw missing();
-        return new DiaryResponse.Published(date, entry.getTitle(), entry.getBody());
+        var visible = notesFor(date, true).stream().map(DiaryResponse.PublicNote::from).toList();
+        boolean legacyPublished = entry.getStatus().equals("published");
+        if (!legacyPublished && visible.isEmpty()) throw missing();
+        String title = legacyPublished || entry.getBody().isEmpty() ? entry.getTitle() : "";
+        return new DiaryResponse.Published(date, title, legacyPublished ? entry.getBody() : "", visible);
     }
 
     public List<DiaryResponse.Summary> list() {
-        return mapper.selectList(Wrappers.<DiaryEntry>lambdaQuery()
-                .select(DiaryEntry::getEntryDate, DiaryEntry::getTitle, DiaryEntry::getStatus)
-                .orderByDesc(DiaryEntry::getEntryDate)).stream()
-                .map(e -> new DiaryResponse.Summary(e.getEntryDate(), e.getTitle(), e.getStatus())).toList();
+        return mapper.adminIndex();
     }
 
     public DiaryResponse detail(LocalDate date) {
         var entry = mapper.selectById(date);
         if (entry == null) throw missing();
-        return DiaryResponse.from(entry);
+        return new DiaryResponse(date, entry.getTitle(), entry.getBody(), entry.getStatus(), entry.getRevision(),
+                notesFor(date, false).stream().map(DiaryResponse.Note::from).toList());
+    }
+
+    private void validateDate(LocalDate date) {
+        if (date.getYear() < 1000 || date.getYear() > 9999) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "日记日期不合法");
+        }
+    }
+
+    @Transactional
+    public DiaryResponse saveNote(LocalDate date, String id, NoteDraft draft) {
+        validateDate(date);
+        // Serialize creation of the day and changes to its shared title.
+        mapper.ensureDay(date);
+        requireImages(draft.body());
+        if (draft.title() != null) {
+            if (draft.titleRevision() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            int expected = Math.max(1, draft.titleRevision());
+            int changed = mapper.update(Wrappers.<DiaryEntry>lambdaUpdate()
+                    .eq(DiaryEntry::getEntryDate, date).eq(DiaryEntry::getBody, "")
+                    .eq(DiaryEntry::getRevision, expected)
+                    .set(DiaryEntry::getTitle, draft.title().strip()).set(DiaryEntry::getRevision, expected + 1));
+            if (changed != 1) throw conflict();
+        }
+        String status = draft.publish() ? "published" : "draft";
+        if (draft.revision() == 0) {
+            var note = new DiaryNote();
+            note.setId(id);
+            note.setEntryDate(date);
+            note.setRecordedAt(LocalDateTime.now(ZoneId.of("Asia/Shanghai")));
+            note.setBody(draft.body());
+            note.setStatus(status);
+            note.setRevision(1);
+            try {
+                notes.insert(note);
+            } catch (DuplicateKeyException duplicate) {
+                throw conflict();
+            }
+        } else {
+            int changed = notes.update(Wrappers.<DiaryNote>lambdaUpdate()
+                    .eq(DiaryNote::getId, id).eq(DiaryNote::getEntryDate, date)
+                    .eq(DiaryNote::getRevision, draft.revision()).eq(DiaryNote::getStatus, "draft")
+                    .set(DiaryNote::getBody, draft.body()).set(DiaryNote::getStatus, status)
+                    .set(DiaryNote::getRevision, draft.revision() + 1));
+            if (changed != 1) throw conflict();
+        }
+        return detail(date);
+    }
+
+    @Transactional
+    public Optional<DiaryResponse> deleteDraft(LocalDate date, String id, int revision) {
+        validateDate(date);
+        // Serialize removal of the last item with other deletions and saveNote's ensureDay.
+        if (mapper.lockDay(date) == null) throw conflict();
+        int changed;
+        if ("legacy".equals(id)) {
+            // Without a legacy body the title becomes visible to readers of public notes.
+            changed = mapper.update(Wrappers.<DiaryEntry>lambdaUpdate()
+                    .eq(DiaryEntry::getEntryDate, date).ne(DiaryEntry::getBody, "")
+                    .eq(DiaryEntry::getRevision, revision).eq(DiaryEntry::getStatus, "draft")
+                    .set(DiaryEntry::getTitle, "").set(DiaryEntry::getBody, "")
+                    .set(DiaryEntry::getRevision, revision + 1));
+        } else {
+            changed = notes.delete(Wrappers.<DiaryNote>lambdaQuery()
+                    .eq(DiaryNote::getEntryDate, date).eq(DiaryNote::getId, id)
+                    .eq(DiaryNote::getRevision, revision).eq(DiaryNote::getStatus, "draft"));
+        }
+        if (changed != 1) throw conflict();
+        var day = detail(date);
+        if (!day.body().isEmpty() || !day.notes().isEmpty()) return Optional.of(day);
+        mapper.deleteById(date);
+        return Optional.empty();
+    }
+
+    @Transactional
+    public DiaryResponse withdrawNote(LocalDate date, String id, int revision) {
+        int changed = notes.update(Wrappers.<DiaryNote>lambdaUpdate()
+                .eq(DiaryNote::getId, id).eq(DiaryNote::getEntryDate, date)
+                .eq(DiaryNote::getRevision, revision).eq(DiaryNote::getStatus, "published")
+                .set(DiaryNote::getStatus, "draft").set(DiaryNote::getRevision, revision + 1));
+        if (changed != 1) throw conflict();
+        return detail(date);
     }
 
     @Transactional
     public DiaryResponse save(LocalDate date, DiaryDraft draft) {
-        if (date.getYear() < 1000 || date.getYear() > 9999) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "日记日期不合法");
-        }
+        validateDate(date);
         requireImages(draft.body());
         if (draft.revision() == 0) {
             var entry = new DiaryEntry();
@@ -93,11 +187,12 @@ public class DiaryService {
             } catch (DuplicateKeyException duplicate) {
                 throw conflict();
             }
-            return DiaryResponse.from(entry);
+            return detail(date);
         }
         int changed = mapper.update(Wrappers.<DiaryEntry>lambdaUpdate()
                 .eq(DiaryEntry::getEntryDate, date)
                 .eq(DiaryEntry::getRevision, draft.revision())
+                .ne(DiaryEntry::getBody, "")
                 .eq(DiaryEntry::getStatus, "draft")
                 .set(DiaryEntry::getTitle, draft.title().strip())
                 .set(DiaryEntry::getBody, draft.body())
@@ -112,6 +207,7 @@ public class DiaryService {
         int changed = mapper.update(Wrappers.<DiaryEntry>lambdaUpdate()
                 .eq(DiaryEntry::getEntryDate, date)
                 .eq(DiaryEntry::getRevision, revision)
+                .ne(DiaryEntry::getBody, "")
                 .eq(DiaryEntry::getStatus, publish ? "draft" : "published")
                 .set(DiaryEntry::getStatus, publish ? "published" : "draft")
                 .set(DiaryEntry::getRevision, revision + 1));

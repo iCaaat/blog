@@ -20,3 +20,19 @@ export function changePublication({ date, revision }, publish) {
   const action = publish ? 'publish' : 'unpublish'
   return adminSession.request(`${base}/${encodeURIComponent(date)}/${action}?revision=${revision}`, { method: 'POST' })
 }
+
+export function saveNote(date, id, draft) {
+  return adminSession.request(`${base}/${encodeURIComponent(date)}/notes/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(draft),
+  })
+}
+
+export function withdrawNote(date, { id, revision }) {
+  return adminSession.request(`${base}/${encodeURIComponent(date)}/notes/${id}/unpublish?revision=${revision}`, { method: 'POST' })
+}
+
+export function deleteDraft(date, { id, revision }) {
+  return adminSession.request(`${base}/${encodeURIComponent(date)}/notes/${id}?revision=${revision}`, { method: 'DELETE' })
+}

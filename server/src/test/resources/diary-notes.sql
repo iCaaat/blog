@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS diary_notes (
+    id CHAR(32) PRIMARY KEY, entry_date DATE NOT NULL, recorded_at TIMESTAMP(3) NOT NULL,
+    body MEDIUMTEXT NOT NULL, status VARCHAR(12) NOT NULL, revision INT NOT NULL
+);

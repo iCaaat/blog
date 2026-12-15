@@ -2,10 +2,12 @@ package com.quzhijie.server.features.diary.controller;
 
 import com.quzhijie.server.features.diary.dto.DiaryDraft;
 import com.quzhijie.server.features.diary.dto.DiaryResponse;
+import com.quzhijie.server.features.diary.dto.NoteDraft;
 import com.quzhijie.server.features.diary.service.DiaryService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -30,6 +32,25 @@ public class AdminDiaryController {
     @PutMapping("/{date}")
     public DiaryResponse save(@PathVariable LocalDate date, @Valid @RequestBody DiaryDraft draft) {
         return diary.save(date, draft);
+    }
+
+    @PutMapping("/{date}/notes/{id:[0-9a-f]{32}}")
+    public DiaryResponse saveNote(@PathVariable LocalDate date, @PathVariable String id,
+                                  @Valid @RequestBody NoteDraft draft) {
+        return diary.saveNote(date, id, draft);
+    }
+
+    @DeleteMapping("/{date}/notes/{id:legacy|[0-9a-f]{32}}")
+    public ResponseEntity<DiaryResponse> deleteDraft(@PathVariable LocalDate date, @PathVariable String id,
+                                                     @RequestParam @Positive int revision) {
+        return diary.deleteDraft(date, id, revision)
+                .map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    @PostMapping("/{date}/notes/{id:[0-9a-f]{32}}/unpublish")
+    public DiaryResponse withdrawNote(@PathVariable LocalDate date, @PathVariable String id,
+                                      @RequestParam @Positive int revision) {
+        return diary.withdrawNote(date, id, revision);
     }
 
     @PostMapping("/{date}/publish")

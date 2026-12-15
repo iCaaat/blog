@@ -14,6 +14,11 @@ export function diaryMonths(entries) {
   return months
 }
 
-export function readingEntry({ date, title, body }) {
-  return { date, title, paragraphs: body.split(/\r?\n\s*\r?\n/).filter(p => p.trim()) }
+function paragraphs(body) {
+  return body.split(/\r?\n\s*\r?\n/).filter(p => p.trim())
+}
+
+export function readingEntry({ date, title, body, notes = [] }) {
+  return { date, title, paragraphs: paragraphs(body),
+    notes: notes.map(note => ({ time: note.time, paragraphs: paragraphs(note.body) })) }
 }

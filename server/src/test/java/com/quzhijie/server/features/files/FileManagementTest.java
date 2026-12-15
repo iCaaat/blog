@@ -330,6 +330,7 @@ class FileManagementTest {
     }
 
     @Test
+    @org.springframework.test.context.jdbc.Sql("/diary-notes.sql")
     void diaryImageFollowsItsPublishedEntryAndCurrentReferences() throws Exception {
         jdbc.execute("""
                 CREATE TABLE IF NOT EXISTS diary_entries (
@@ -370,6 +371,24 @@ class FileManagementTest {
                 .andExpect(status().isOk());
         mvc.perform(post(diary + "/publish?revision=4").with(admin)).andExpect(status().isOk());
         mvc.perform(get(path)).andExpect(status().isNotFound());
+        String note = diary + "/notes/" + "f".repeat(32);
+        String shortDraft = """
+                {"body":"![](diary-photo:%s)","revision":0,"publish":false}
+                """.formatted(image);
+        mvc.perform(put(note).with(admin).contentType(MediaType.APPLICATION_JSON).content(shortDraft))
+                .andExpect(status().isOk());
+        mvc.perform(get(path)).andExpect(status().isNotFound());
+        mvc.perform(put(note).with(admin).contentType(MediaType.APPLICATION_JSON)
+                        .content(shortDraft.replace(":0", ":1").replace("false", "true")))
+                .andExpect(status().isOk());
+        mvc.perform(get(path)).andExpect(status().isOk()).andExpect(content().bytes(out.toByteArray()));
+        mvc.perform(post(note + "/unpublish?revision=2").with(admin)).andExpect(status().isOk());
+        mvc.perform(head(path)).andExpect(status().isNotFound());
+        mvc.perform(delete(note + "?revision=3").with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.notes").isEmpty()).andExpect(jsonPath("$.status").value("published"));
+        mvc.perform(get(path)).andExpect(status().isNotFound());
+        mvc.perform(get(FILES + "/" + image + "/preview").with(admin))
+                .andExpect(status().isOk()).andExpect(content().bytes(out.toByteArray()));
     }
 
     @Test

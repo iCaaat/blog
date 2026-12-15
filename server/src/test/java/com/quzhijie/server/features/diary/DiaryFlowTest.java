@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.username=sa", "spring.datasource.password="
 })
 @Transactional
+@Sql("/diary-notes.sql")
 class DiaryFlowTest {
     private static final String PUBLIC = "/api/diary/2026-12-14";
     private static final String ADMIN = "/api/admin/diary/2026-12-14";
@@ -49,8 +51,119 @@ class DiaryFlowTest {
         mvc.perform(put(ADMIN).with(guest).contentType(MediaType.APPLICATION_JSON).content(DRAFT)).andExpect(status().isForbidden());
         mvc.perform(post(ADMIN + "/publish?revision=1").with(guest)).andExpect(status().isForbidden());
         mvc.perform(post(ADMIN + "/unpublish?revision=2").with(guest)).andExpect(status().isForbidden());
+        mvc.perform(delete(ADMIN + "/notes/legacy?revision=1")).andExpect(status().isUnauthorized());
+        mvc.perform(delete(ADMIN + "/notes/" + "a".repeat(32) + "?revision=1").with(guest))
+                .andExpect(status().isForbidden());
         mvc.perform(put(ADMIN).with(user("admin").roles("ADMIN")).contentType(MediaType.APPLICATION_JSON)
                 .content(DRAFT.replace("private text", "  "))).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void deletingLegacyRequiresWithdrawalAndKeepsPublicNotesWithoutPrivateTitle() throws Exception {
+        var admin = user("writer").roles("ADMIN");
+        String legacy = ADMIN + "/notes/legacy";
+        mvc.perform(put(ADMIN).with(admin).contentType(MediaType.APPLICATION_JSON).content(DRAFT))
+                .andExpect(status().isOk());
+        mvc.perform(put(ADMIN + "/notes/" + "a".repeat(32)).with(admin).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"body":"public note","revision":0,"publish":true}
+                        """)).andExpect(status().isOk());
+        mvc.perform(post(ADMIN + "/publish?revision=1").with(admin)).andExpect(status().isOk());
+        mvc.perform(delete(legacy + "?revision=2").with(admin)).andExpect(status().isConflict());
+        mvc.perform(post(ADMIN + "/unpublish?revision=2").with(admin)).andExpect(status().isOk());
+        mvc.perform(delete(legacy + "?revision=1").with(admin)).andExpect(status().isConflict());
+        mvc.perform(delete(legacy + "?revision=3").with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.body").value("")).andExpect(jsonPath("$.title").value(""))
+                .andExpect(jsonPath("$.revision").value(4));
+        mvc.perform(delete(legacy + "?revision=4").with(admin)).andExpect(status().isConflict());
+        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$.title").value(""))
+                .andExpect(jsonPath("$.notes[0].body").value("public note"));
+        mvc.perform(get("/api/admin/diary").with(admin)).andExpect(jsonPath("$[0].status").value("published"));
+    }
+
+    @Test
+    void deletesOnlyMatchingDraftAndRemovesDayAfterLastItem() throws Exception {
+        var admin = user("writer").roles("ADMIN");
+        String first = ADMIN + "/notes/" + "b".repeat(32);
+        String second = ADMIN + "/notes/" + "c".repeat(32);
+        mvc.perform(put(first).with(admin).contentType(MediaType.APPLICATION_JSON).content("""
+                {"body":"first","revision":0,"publish":true,"title":"Shared","titleRevision":0}
+                """)).andExpect(status().isOk());
+        mvc.perform(put(second).with(admin).contentType(MediaType.APPLICATION_JSON).content("""
+                {"body":"second","revision":0,"publish":false}
+                """)).andExpect(status().isOk());
+        mvc.perform(delete(first + "?revision=1").with(admin)).andExpect(status().isConflict());
+        mvc.perform(delete(second + "?revision=0").with(admin)).andExpect(status().isBadRequest());
+        mvc.perform(delete(second + "?revision=1").with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Shared")).andExpect(jsonPath("$.notes.length()").value(1))
+                .andExpect(jsonPath("$.notes[0].body").value("first"));
+        mvc.perform(post(first + "/unpublish?revision=1").with(admin)).andExpect(status().isOk());
+        mvc.perform(delete(first + "?revision=1").with(admin)).andExpect(status().isConflict());
+        mvc.perform(delete(first + "?revision=2").with(admin)).andExpect(status().isNoContent());
+        mvc.perform(get(ADMIN).with(admin)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/admin/diary").with(admin)).andExpect(content().json("[]"));
+        mvc.perform(get(PUBLIC)).andExpect(status().isNotFound());
+        mvc.perform(put(ADMIN).with(admin).contentType(MediaType.APPLICATION_JSON).content(DRAFT))
+                .andExpect(status().isOk());
+        mvc.perform(delete(ADMIN + "/notes/legacy?revision=1").with(admin)).andExpect(status().isNoContent());
+        mvc.perform(get(ADMIN).with(admin)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void mixedDayKeepsLegacyDraftPrivateAndChecksNoteRevisions() throws Exception {
+        var admin = user("writer").roles("ADMIN");
+        String note = ADMIN + "/notes/" + "a".repeat(32);
+        String data = """
+                {"body":"short note","revision":0,"publish":true}
+                """;
+        mvc.perform(put(ADMIN).with(admin).contentType(MediaType.APPLICATION_JSON).content(DRAFT))
+                .andExpect(status().isOk());
+        mvc.perform(put(note).with(admin).contentType(MediaType.APPLICATION_JSON).content(data))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.notes[0].time").isString());
+        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$.title").value("")).andExpect(jsonPath("$.body").value(""))
+                .andExpect(jsonPath("$.notes[0].body").value("short note"));
+        mvc.perform(get("/api/diary")).andExpect(jsonPath("$[0].title").value(""));
+        mvc.perform(get("/api/admin/diary").with(admin)).andExpect(jsonPath("$[0].status").value("mixed"));
+        mvc.perform(put(note).with(admin).contentType(MediaType.APPLICATION_JSON).content(data))
+                .andExpect(status().isConflict());
+        mvc.perform(post(ADMIN + "/publish?revision=1").with(admin)).andExpect(status().isOk());
+        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$.body").value("private text"))
+                .andExpect(jsonPath("$.notes.length()").value(1));
+        mvc.perform(post(note + "/unpublish?revision=1").with(admin)).andExpect(status().isOk());
+        mvc.perform(put(note).with(admin).contentType(MediaType.APPLICATION_JSON).content(data.replace(":0", ":1")))
+                .andExpect(status().isConflict());
+        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$.notes.length()").value(0));
+    }
+
+    @Test
+    void appendToNewDayKeepsMinuteAndTitleWhenAnotherNoteChanges(@Autowired JdbcTemplate jdbc) throws Exception {
+        var admin = user("writer").roles("ADMIN");
+        String first = ADMIN + "/notes/" + "b".repeat(32);
+        String second = ADMIN + "/notes/" + "c".repeat(32);
+        String draft = """
+                {"body":"first","revision":0,"publish":true,"title":"Shared","titleRevision":0}
+                """;
+        mvc.perform(put(first).with(admin).contentType(MediaType.APPLICATION_JSON).content(draft))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.notes[0].revision").value(1));
+        mvc.perform(put(second).with(admin).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"second\",\"revision\":0,\"publish\":false}"))
+                .andExpect(status().isOk());
+        jdbc.update("UPDATE diary_notes SET recorded_at = ? WHERE id = ?", "2026-12-14 08:42:32", "c".repeat(32));
+        jdbc.update("UPDATE diary_notes SET recorded_at = ? WHERE id = ?", "2026-12-14 08:42:04", "b".repeat(32));
+        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$.notes.length()").value(1));
+        String edited = """
+                {"body":"second revised","revision":1,"publish":true,"title":"Shared 2","titleRevision":2}
+                """;
+        mvc.perform(put(second).with(admin).contentType(MediaType.APPLICATION_JSON).content(edited))
+                .andExpect(status().isOk());
+        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$.title").value("Shared 2"))
+                .andExpect(jsonPath("$.notes[0].body").value("first"))
+                .andExpect(jsonPath("$.notes[1].body").value("second revised"))
+                .andExpect(jsonPath("$.notes[1].time").value("08:42"));
+        mvc.perform(post(first + "/unpublish?revision=1").with(admin)).andExpect(status().isOk());
+        mvc.perform(post(second + "/unpublish?revision=2").with(admin)).andExpect(status().isOk());
+        mvc.perform(get("/api/diary")).andExpect(content().json("[]"));
+        mvc.perform(get(ADMIN).with(admin)).andExpect(jsonPath("$.notes[0].time").value("08:42"));
     }
 
     @Test

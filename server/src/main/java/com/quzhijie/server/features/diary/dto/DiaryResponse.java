@@ -1,15 +1,26 @@
 package com.quzhijie.server.features.diary.dto;
 
-import com.quzhijie.server.features.diary.entity.DiaryEntry;
+import com.quzhijie.server.features.diary.entity.DiaryNote;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
 
-public record DiaryResponse(LocalDate date, String title, String body, String status, int revision) {
-    public static DiaryResponse from(DiaryEntry entry) {
-        return new DiaryResponse(entry.getEntryDate(), entry.getTitle(), entry.getBody(),
-                entry.getStatus(), entry.getRevision());
+public record DiaryResponse(LocalDate date, String title, String body, String status, int revision, List<Note> notes) {
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
+
+    public record Note(String id, String time, String body, String status, int revision) {
+        public static Note from(DiaryNote note) {
+            return new Note(note.getId(), TIME.format(note.getRecordedAt()), note.getBody(), note.getStatus(), note.getRevision());
+        }
+    }
+
+    public record PublicNote(String time, String body) {
+        public static PublicNote from(DiaryNote note) {
+            return new PublicNote(TIME.format(note.getRecordedAt()), note.getBody());
+        }
     }
 
     public record Summary(LocalDate date, String title, String status) {}
     public record PublicSummary(LocalDate date, String title) {}
-    public record Published(LocalDate date, String title, String body) {}
+    public record Published(LocalDate date, String title, String body, List<PublicNote> notes) {}
 }

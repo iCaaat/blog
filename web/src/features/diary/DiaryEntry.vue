@@ -23,8 +23,18 @@ const sketches = `url("${import.meta.env.BASE_URL}images/diary-sketches.webp")`
         <span>{{ weekday }}</span>
       </time>
     </RouterLink>
-    <h2 id="diary-title">{{ entry.title }}</h2>
-    <DiaryBody :paragraphs="entry.paragraphs" :sample-image="entry.image" :resolve="imageUrl" />
+    <h2 id="diary-title">{{ entry.title || '当日手记' }}</h2>
+    <div v-if="entry.paragraphs?.length" class="legacy-body">
+      <DiaryBody :paragraphs="entry.paragraphs" :sample-image="entry.image" :resolve="imageUrl" />
+    </div>
+    <ol v-if="entry.notes?.length" class="notes" aria-label="当天的短记">
+      <li v-for="(note, index) in entry.notes" :key="index">
+        <time class="note-time" :datetime="`${entry.date}T${note.time}`">{{ note.time }}</time>
+        <div class="note-body">
+          <DiaryBody :paragraphs="note.paragraphs" :sample-image="note.image" :resolve="imageUrl" />
+        </div>
+      </li>
+    </ol>
     <div v-if="entry.sketch" class="sketch" :class="entry.sketch" aria-hidden="true"></div>
   </article>
 </template>
@@ -36,7 +46,7 @@ article {
 }
 .date-link { display: block; width: fit-content; }
 .date-link:hover time { color: var(--rust); }
-time {
+.date-link time {
   display: grid;
   grid-template-columns: auto 1fr;
   align-items: center;
@@ -54,6 +64,16 @@ time {
   font: 54px/.95 'Times New Roman', serif;
   letter-spacing: -.04em;
 }
+.notes { display: grid; gap: 24px; margin: 0; padding: 0; list-style: none; }
+.legacy-body + .notes { margin-top: 28px; }
+.notes li { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); gap: 16px; align-items: baseline; }
+.note-time {
+  color: var(--rust);
+  font: 16px/1.5 Georgia, serif;
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: .04em;
+}
+.note-body :deep(figure:last-child) { margin-bottom: 0; }
 h2 {
   margin-block: clamp(26px, 4vh, 45px) 22px;
   font: 700 clamp(36px, 3.4vw, 54px)/1.3 var(--script);
@@ -83,7 +103,10 @@ h2 {
   .sketch { width: min(74%, 320px); margin-top: 26px; }
 }
 @media (max-width: 820px) {
-  time { font-size: 13px; gap: 1px 13px; }
+  .date-link time { font-size: 13px; gap: 1px 13px; }
+  .notes { gap: 20px; }
+  .notes li { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .note-time { font-size: 14px; }
   .day { font-size: 44px; padding-right: 13px; }
   h2 { margin-block: 22px 14px; font-size: 32px; }
 }

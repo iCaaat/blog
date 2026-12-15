@@ -50,7 +50,7 @@ watch([current, loading], async ([entry, pending], _, onCleanup) => {
   detail.value = null
   readError.value = ''
   if (pending || !entry) return
-  if (entry.paragraphs) {
+  if (entry.paragraphs || entry.notes) {
     detail.value = entry
     return
   }
@@ -100,7 +100,7 @@ watch([current, loading], async ([entry, pending], _, onCleanup) => {
             @click="open = false"
           >
             <time :datetime="entry.date">{{ entry.date.slice(-2) }}</time>
-            {{ entry.title }}
+            {{ entry.title || '当日手记' }}
             <Feather v-if="entry === current" :size="17" aria-hidden="true" />
           </RouterLink>
         </section>

@@ -33,6 +33,16 @@ test('only diary media tokens render, with photos as blocks and stickers in the 
   assert.deepEqual([...diaryImageIds(source)], [id])
 })
 
+test('legacy text precedes timed notes and same-minute notes keep API order', () => {
+  const entry = readingEntry({ body: '旧正文', notes: [
+    { time: '08:42', body: '早晨\n\n出门' }, { time: '08:42', body: '到站' },
+  ] })
+  assert.deepEqual(entry.paragraphs, ['旧正文'])
+  assert.deepEqual(entry.notes, [
+    { time: '08:42', paragraphs: ['早晨', '出门'] }, { time: '08:42', paragraphs: ['到站'] },
+  ])
+})
+
 test('captions preserve brackets and backslashes across editing and preview', () => {
   const id = 'abcde123-1234-1234-1234-123456789abc'
   const caption = '山间 [小路] \\ 春'

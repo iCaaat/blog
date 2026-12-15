@@ -10,6 +10,10 @@ export function diaryImageIds(body) {
   return new Set(Array.from(body.matchAll(media), match => match[3]))
 }
 
+export function diaryExcerpt(body) {
+  return body.replace(media, (_, label, type) => label || (type === 'photo' ? '〔图片〕' : '〔表情包〕')).trim().slice(0, 80)
+}
+
 export function diaryBlocks(paragraphs) {
   const blocks = []
   for (const paragraph of paragraphs) {
