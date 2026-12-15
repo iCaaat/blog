@@ -5,6 +5,8 @@ import com.quzhijie.server.features.diary.dto.DiaryDraft;
 import com.quzhijie.server.features.diary.dto.DiaryResponse;
 import com.quzhijie.server.features.diary.entity.DiaryEntry;
 import com.quzhijie.server.features.diary.mapper.DiaryMapper;
+import com.quzhijie.server.features.files.enums.FilePurpose;
+import com.quzhijie.server.features.files.service.StoredFileService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -14,11 +16,36 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 public class DiaryService {
+    // Keep the two diary media tokens in sync with diaryMedia.js. Other text stays literal.
+    private static final Pattern IMAGE = Pattern.compile(
+            "!\\[(?:[^\\[\\]\\\\\\r\\n]|\\\\[\\\\\\[\\]]){0,120}\\]\\(diary-(?:photo|sticker):([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\\)");
     private final DiaryMapper mapper;
+    private final StoredFileService files;
+
+    private Set<String> imageIds(String body) {
+        return IMAGE.matcher(body).results().map(match -> match.group(1)).collect(Collectors.toSet());
+    }
+
+    private void requireImages(String body) {
+        var ids = imageIds(body);
+        var active = files.findActive(ids);
+        if (ids.size() != active.size() || active.values().stream().anyMatch(file ->
+                !FilePurpose.DIARY_IMAGE.name().equals(file.getPurpose()) || !file.getContentType().startsWith("image/"))) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "正文中的图片已不可用，请移除引用或重新上传");
+        }
+    }
+
+    public StoredFileService.FileContent publishedImage(LocalDate date, String fileId) {
+        if (!imageIds(read(date).body()).contains(fileId)) throw missing();
+        return files.content(fileId, false, true, FilePurpose.DIARY_IMAGE);
+    }
 
     public List<DiaryResponse.PublicSummary> published() {
         return mapper.selectList(Wrappers.<DiaryEntry>lambdaQuery()
@@ -53,6 +80,7 @@ public class DiaryService {
         if (date.getYear() < 1000 || date.getYear() > 9999) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "日记日期不合法");
         }
+        requireImages(draft.body());
         if (draft.revision() == 0) {
             var entry = new DiaryEntry();
             entry.setEntryDate(date);
@@ -80,6 +108,7 @@ public class DiaryService {
 
     @Transactional
     public DiaryResponse setPublished(LocalDate date, int revision, boolean publish) {
+        if (publish) requireImages(detail(date).body());
         int changed = mapper.update(Wrappers.<DiaryEntry>lambdaUpdate()
                 .eq(DiaryEntry::getEntryDate, date)
                 .eq(DiaryEntry::getRevision, revision)

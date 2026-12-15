@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { BookOpen, Feather, LockKeyhole } from '@lucide/vue'
 import { ElButton, ElInput } from 'element-plus'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, RouterLink, useRoute, useRouter } from 'vue-router'
+import DiaryBodyEditor from './DiaryBodyEditor.vue'
 import { changePublication, listDiaries, readDiary, saveDiary } from './diaryApi.js'
 
 const route = useRoute()
@@ -15,6 +16,8 @@ const title = ref('')
 const body = ref('')
 const loading = ref(true)
 const pending = ref(false)
+const attachmentBusy = ref(false)
+const busy = computed(() => pending.value || attachmentBusy.value)
 const failure = ref('')
 const feedback = ref('')
 const loadFailed = ref(false)
@@ -35,6 +38,7 @@ function describe(error) {
   if (error.status === 401) return '登录已失效，请复制未保存的内容后重新登录。'
   if (error.status === 403) return '只有管理员可以写日记。'
   if (error.status === 409) return '该日记已有更新，请先复制未保存的文字，再刷新页面。'
+  if (error.status === 422) return '正文中的图片已不可用，请移除引用或重新上传。'
   if (error.status === 400) return '请检查日期、标题和正文。'
   return '无法连接日记服务，请稍后重试。'
 }
@@ -72,7 +76,7 @@ async function chooseDay(event) {
 }
 
 async function submit(action) {
-  if (loading.value || pending.value || loadFailed.value) return
+  if (loading.value || busy.value || loadFailed.value) return
   if (action === 'save' && (!valid.value || published.value || !dirty.value)) return
   if (action !== 'save' && (dirty.value || !saved.value)) return
   pending.value = true
@@ -94,13 +98,13 @@ async function submit(action) {
 }
 
 function canLeave() {
-  if (pending.value) return false
+  if (busy.value) return false
   return !dirty.value || window.confirm('还有未保存的文字，确定放弃修改并离开吗？')
 }
 onBeforeRouteLeave(canLeave)
 onBeforeRouteUpdate(canLeave)
 function beforeUnload(event) {
-  if (!dirty.value && !pending.value) return
+  if (!dirty.value && !busy.value) return
   event.preventDefault()
   event.returnValue = true
 }
@@ -121,24 +125,23 @@ onUnmounted(() => window.removeEventListener('beforeunload', beforeUnload))
     <form class="editor" @submit.prevent="submit('save')">
       <div class="metadata">
         <input type="date" aria-label="日记日期" min="1000-01-01" max="9999-12-31"
-          :value="date" :disabled="pending" @change="chooseDay" />
+          :value="date" :disabled="busy" @change="chooseDay" />
         <span v-if="published">已公开</span>
         <span v-else><LockKeyhole :size="14" />{{ saved ? '私密草稿' : '仅管理员可见' }}</span>
       </div>
       <ElInput v-model="title" aria-label="标题" placeholder="给今天起个标题" maxlength="120"
         class="title" :readonly="published || pending" />
-      <ElInput v-model="body" type="textarea" aria-label="正文" placeholder="今天发生了什么？"
-        maxlength="50000" :autosize="{ minRows: 10, maxRows: 24 }" :readonly="published || pending" />
+      <DiaryBodyEditor :key="date" v-model="body" :published="published" :pending="pending" @busy="attachmentBusy = $event" />
       <div class="feedback">
         <p v-if="failure" role="alert">{{ failure }}</p>
         <p v-else role="status">{{ dirty ? '有未保存的修改' : feedback || (published ? '撤回后可以继续编辑。' : '先保存为草稿，再选择是否公开。') }}</p>
-        <span>{{ body.length }} 字</span>
+        <span aria-label="正文字段已用字符">{{ body.length }} / 50000</span>
       </div>
       <div class="actions">
-        <ElButton v-if="published" :disabled="pending" @click="submit('withdraw')">撤回为草稿</ElButton>
+        <ElButton v-if="published" :disabled="busy" @click="submit('withdraw')">撤回为草稿</ElButton>
         <template v-else>
-          <ElButton native-type="submit" type="primary" :disabled="pending || !valid || !dirty">保存草稿</ElButton>
-          <ElButton :disabled="pending || !saved || dirty" @click="submit('publish')">公开发布</ElButton>
+          <ElButton native-type="submit" type="primary" :disabled="busy || !valid || !dirty">保存草稿</ElButton>
+          <ElButton :disabled="busy || !saved || dirty" @click="submit('publish')">公开发布</ElButton>
         </template>
       </div>
     </form>

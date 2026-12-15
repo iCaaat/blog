@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { diaryBlocks, diaryImageIds, diaryMediaReference } from '../src/features/diary/diaryMedia.js'
 import { diaryIndex, diaryMonths, readingEntry } from '../src/features/diary/diaryReader.js'
 
 test('published diary replaces a same-day example and withdrawal restores the example', () => {
@@ -15,4 +16,27 @@ test('published diary replaces a same-day example and withdrawal restores the ex
 test('diary reading preserves single newlines and splits blank lines without parsing HTML', () => {
   const entry = readingEntry({ body: '一行\r\n下一行\r\n\r\n下一段\n \n<b>文字</b>' })
   assert.deepEqual(entry.paragraphs, ['一行\r\n下一行', '下一段', '<b>文字</b>'])
+})
+
+test('only diary media tokens render, with photos as blocks and stickers in the text', () => {
+  const id = 'abcde123-1234-1234-1234-123456789abc'
+  const photo = `![雨后](diary-photo:${id})`
+  const sticker = `![](diary-sticker:${id})`
+  const literal = '<b>原文</b> ![普通文字](https://example.org/a.jpg)'
+  const source = `第一行\n😊${sticker}！\n\n${photo}\n\n${literal}`
+  const { paragraphs } = readingEntry({ body: source })
+  assert.deepEqual(diaryBlocks(paragraphs), [
+    { parts: [{ text: '第一行\n😊' }, { type: 'sticker', id, caption: '' }, { text: '！' }] },
+    { type: 'photo', id, caption: '雨后' },
+    { parts: [{ text: literal }] },
+  ])
+  assert.deepEqual([...diaryImageIds(source)], [id])
+})
+
+test('captions preserve brackets and backslashes across editing and preview', () => {
+  const id = 'abcde123-1234-1234-1234-123456789abc'
+  const caption = '山间 [小路] \\ 春'
+  const reference = diaryMediaReference('photo', id, caption)
+  assert.deepEqual(diaryBlocks([reference]), [{ type: 'photo', id, caption }])
+  assert.deepEqual([...diaryImageIds(reference)], [id])
 })

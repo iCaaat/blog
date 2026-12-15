@@ -330,6 +330,49 @@ class FileManagementTest {
     }
 
     @Test
+    void diaryImageFollowsItsPublishedEntryAndCurrentReferences() throws Exception {
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS diary_entries (
+                    entry_date DATE PRIMARY KEY, title VARCHAR(120), body MEDIUMTEXT,
+                    status VARCHAR(12), revision INT)
+                """);
+        var admin = user("writer").roles("ADMIN");
+        String date = "2035-04-16";
+        String diary = "/api/admin/diary/" + date;
+        var out = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(2, 1, BufferedImage.TYPE_INT_RGB), "gif", out);
+        var gif = new MockMultipartFile("file", "sticker.gif", "image/gif", out.toByteArray());
+        String image = id(mvc.perform(multipart(FILES).file(gif).param("purpose", "DIARY_IMAGE").with(admin))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.visibility").value("PRIVATE")).andReturn());
+        String path = "/api/diary/" + date + "/images/" + image;
+        String draft = """
+                {"title":"Diary","body":"Hi 😊![](diary-sticker:%s)","revision":0}
+                """.formatted(image);
+        mvc.perform(put(diary).with(admin).contentType(MediaType.APPLICATION_JSON).content(draft))
+                .andExpect(status().isOk());
+        mvc.perform(get(path)).andExpect(status().isNotFound());
+        mvc.perform(post(diary + "/publish?revision=1").with(admin)).andExpect(status().isOk());
+        mvc.perform(get(path)).andExpect(status().isOk()).andExpect(content().bytes(out.toByteArray()))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")));
+        mvc.perform(head(path)).andExpect(status().isOk());
+        mvc.perform(get("/api/files/" + image + "/preview")).andExpect(status().isNotFound());
+        mvc.perform(patch(FILES + "/" + image + "/visibility").with(admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"visibility\":\"PUBLIC\"}"))
+                .andExpect(status().isConflict());
+        mvc.perform(get("/api/diary/" + date + "/images/" + UUID.randomUUID())).andExpect(status().isNotFound());
+        mvc.perform(post(diary + "/unpublish?revision=2").with(admin)).andExpect(status().isOk());
+        mvc.perform(get(path)).andExpect(status().isNotFound());
+        mvc.perform(put(diary).with(admin).contentType(MediaType.APPLICATION_JSON)
+                        .content(draft.replace(image, UUID.randomUUID().toString()).replace(":0", ":3")))
+                .andExpect(status().isUnprocessableContent());
+        mvc.perform(put(diary).with(admin).contentType(MediaType.APPLICATION_JSON)
+                        .content(draft.replace(":0", ":3").replace("![](diary-sticker:", "removed (")))
+                .andExpect(status().isOk());
+        mvc.perform(post(diary + "/publish?revision=4").with(admin)).andExpect(status().isOk());
+        mvc.perform(get(path)).andExpect(status().isNotFound());
+    }
+
+    @Test
     void servesEmbeddedExeIconsForNewAndExistingFilesAndCleansTheCacheOnDelete() throws Exception {
         var admin = user("admin").roles("ADMIN");
         String file = id(mvc.perform(multipart(FILES)

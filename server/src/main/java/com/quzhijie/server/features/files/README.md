@@ -36,7 +36,7 @@
 | GET | `/files/{id}/icon` | 管理员读取 EXE 的 64×64 PNG 图标，无图标时返回 404 |
 | GET、HEAD | `/files/{id}/preview` | 通过校验的 PNG、JPEG、GIF 在浏览器内显示 |
 
-`purpose` 默认是 `GENERAL`，另有 `ARTICLE_IMAGE`、`ARTICLE_ATTACHMENT`、`SOFTWARE`、`DOCUMENT`。图片校验依据实际内容。普通文件及安装包以附件方式下载。
+`purpose` 默认是 `GENERAL`，另有 `DIARY_IMAGE`、`ARTICLE_IMAGE`、`ARTICLE_ATTACHMENT`、`SOFTWARE`、`DOCUMENT`。图片校验依据实际内容。普通文件及安装包以附件方式下载。
 
 执行 `database/tables/file_icons.sql` 启用 EXE 图标缓存。新上传的 EXE 在保存后提取，已有文件在第一次请求图标时提取。解析只读取 PE 图标资源，支持 PE32、PE32+、PNG 和常见未压缩的位图图标。无图标的结果也会缓存，读取或缓存出错时使用通用图标。文件本体继续由 `FileStorage` 保存。
 
@@ -51,6 +51,10 @@
 ## 文章正文图片
 
 编辑器上传使用 `ARTICLE_IMAGE`，正文以 `![图片](article-image:<文件 ID>)` 保存引用。后台预览通过管理员接口读取。公开文章通过 `GET /api/posts/{slug}/images/{id}` 加载对应图片，服务端同时校验文章已发布、正文包含图片引用及文件用途。撤回文章或移除引用后，对应的文章图片地址返回 404。发布和保存公开修改时会检查引用的文件是否可用于文章。
+
+## 日记正文图片
+
+日记照片和表情包以 `DIARY_IMAGE` 用途上传，保持私有。公开阅读通过 `GET /api/diary/{date}/images/{id}` 获取该篇已发布日记正文引用的图片。保存草稿和发布时都会校验引用，撤回后原链接返回 404。
 
 ## 文件状态
 

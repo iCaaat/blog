@@ -1,6 +1,7 @@
 package com.quzhijie.server.features.files.controller;
 
 import com.quzhijie.server.features.blog.service.ArticleImageService;
+import com.quzhijie.server.features.diary.service.DiaryService;
 import com.quzhijie.server.features.files.service.StoredFileService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.UUID;
 
 @RestController
@@ -26,6 +28,18 @@ import java.util.UUID;
 public class FileContentController {
     private final StoredFileService files;
     private final ArticleImageService articleImages;
+    private final DiaryService diaries;
+
+    @GetMapping("/api/diary/{date}/images/{id}")
+    public ResponseEntity<Resource> diaryImage(@PathVariable LocalDate date, @PathVariable UUID id,
+                                               @RequestHeader(name = HttpHeaders.RANGE, required = false) String range) {
+        return get(diaries.publishedImage(date, id.toString()), "preview", range);
+    }
+
+    @RequestMapping(path = "/api/diary/{date}/images/{id}", method = RequestMethod.HEAD)
+    public ResponseEntity<Void> diaryImageHead(@PathVariable LocalDate date, @PathVariable UUID id) {
+        return head(diaries.publishedImage(date, id.toString()), "preview");
+    }
 
     @GetMapping("/api/admin/files/{id}/{operation:download|preview}")
     public ResponseEntity<Resource> privateFile(@PathVariable UUID id, @PathVariable String operation,

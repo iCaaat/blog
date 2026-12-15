@@ -1,11 +1,10 @@
 import { computed, onScopeDispose, reactive, watch } from 'vue'
-import { articleImageIds } from '../blog/markdown.js'
-import { adminFilesApi } from '../files/adminFilesApi.js'
+import { adminFilesApi } from './adminFilesApi.js'
 
-export function useArticleImagePreview(source) {
+export function useImagePreview(imageIds) {
   const images = reactive(new Map())
   const requests = new Map()
-  const ids = computed(() => articleImageIds(source()))
+  const ids = computed(imageIds)
   const loading = computed(() => [...images.values()].some((entry) => entry.loading))
   const failed = computed(() => [...images.values()].some((entry) => entry.failed))
 

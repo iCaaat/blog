@@ -372,6 +372,7 @@ async function submitOperation() {
           :folder-link="folderLink" :file-types="fileTypes" :icon-for="iconFor" @open="openDetails">
           <template #actions="{ entry, folder }">
             <FileActions :name="entry.name" :folder="folder" managed :is-public="entry.visibility === 'PUBLIC'"
+              :diary-image="entry.purpose === 'DIARY_IMAGE'"
               @choose="(action) => handleAction(action, entry, folder)" />
           </template>
         </FileEntries>

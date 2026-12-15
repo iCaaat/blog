@@ -5,9 +5,9 @@ import { ElButton, ElInput, ElProgress } from 'element-plus'
 import 'element-plus/es/components/progress/style/css'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, RouterLink, useRoute, useRouter } from 'vue-router'
 import { getAdminPost, saveAdminPost, setPublication } from './adminPostsApi.js'
-import { renderMarkdown } from '../blog/markdown.js'
+import { articleImageIds, renderMarkdown } from '../blog/markdown.js'
 import { adminFilesApi } from '../files/adminFilesApi.js'
-import { useArticleImagePreview } from './useArticleImagePreview.js'
+import { useImagePreview } from '../files/useImagePreview.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -30,7 +30,7 @@ const imageError = ref('')
 let selection
 const dirty = computed(() => JSON.stringify(form.value) !== saved.value)
 const published = computed(() => article.value?.status === 'published')
-const { loading: imagesLoading, failed: imagesFailed, resolve, retry } = useArticleImagePreview(() => form.value.bodyMarkdown)
+const { loading: imagesLoading, failed: imagesFailed, resolve, retry } = useImagePreview(() => articleImageIds(form.value.bodyMarkdown))
 const preview = computed(() => renderMarkdown(form.value.bodyMarkdown, resolve))
 
 function chooseImage() {

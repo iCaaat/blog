@@ -78,7 +78,7 @@ public class StoredFileService {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public StoredFile upload(String originalName, String folderId, FilePurpose purpose, long declaredSize,
                              InputStream input) {
-        boolean imageRequired = purpose == FilePurpose.ARTICLE_IMAGE;
+        boolean imageRequired = purpose == FilePurpose.ARTICLE_IMAGE || purpose == FilePurpose.DIARY_IMAGE;
         long limit = imageRequired ? Math.min(maxFileSize, maxImageSize) : maxFileSize;
         if (declaredSize <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "文件不能为空");
@@ -152,6 +152,9 @@ public class StoredFileService {
     }
 
     public StoredFile setVisibility(String id, FileVisibility visibility) {
+        if (visibility == FileVisibility.PUBLIC && FilePurpose.DIARY_IMAGE.name().equals(find(id, false).getPurpose())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "日记图片的公开状态由日记发布管理");
+        }
         files.update(activeUpdate(id).set(StoredFile::getVisibility, visibility.name()));
         return find(id, false);
     }
