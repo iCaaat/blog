@@ -140,6 +140,22 @@ public class StoredFileService {
                 .stream().collect(Collectors.toMap(StoredFile::getId, Function.identity()));
     }
 
+    @Transactional
+    public int publishInstallers(Collection<String> ids) {
+        if (ids.isEmpty()) return 0;
+        var available = files.selectList(Wrappers.<StoredFile>lambdaQuery()
+                .select(StoredFile::getId)
+                .in(StoredFile::getId, ids).eq(StoredFile::getState, ACTIVE)
+                .in(StoredFile::getPurpose, FilePurpose.GENERAL.name(), FilePurpose.SOFTWARE.name())
+                .orderByAsc(StoredFile::getId).last("FOR UPDATE"));
+        if (available.size() != ids.size()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "关联安装包已不可用，请刷新列表后重试");
+        }
+        return files.update(Wrappers.<StoredFile>lambdaUpdate()
+                .in(StoredFile::getId, ids).eq(StoredFile::getVisibility, FileVisibility.PRIVATE.name())
+                .set(StoredFile::getVisibility, FileVisibility.PUBLIC.name()));
+    }
+
     public StoredFile rename(String id, String name) {
         files.update(activeUpdate(id).set(StoredFile::getOriginalName, FileName.requireValid(name)));
         return find(id, false);

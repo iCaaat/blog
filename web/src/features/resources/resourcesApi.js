@@ -23,5 +23,6 @@ export const adminResources = {
     : write(adminPath, 'POST', fields),
   setVisible: (id, visible) => write(`${adminPath}/${id}/visibility`, 'PATCH', { visible }),
   setAllVisible: (visible) => write(`${adminPath}/visibility`, 'PATCH', { visible }),
+  publish: (items) => write(`${adminPath}/publish`, 'POST', { items }),
   remove: (id) => adminSession.request(`${adminPath}/${id}`, { method: 'DELETE' }),
 }

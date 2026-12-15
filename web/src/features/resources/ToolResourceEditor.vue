@@ -12,12 +12,14 @@ const props = defineProps({
   item: { type: Object, default: null },
   categories: { type: Array, required: true },
   platforms: { type: Array, required: true },
+  tags: { type: Array, required: true },
 })
 const busy = defineModel('busy', { type: Boolean, default: false })
 const emit = defineEmits(['saved', 'changed', 'cancel'])
 const fields = ref({
   name: props.item?.name ?? '',
   type: props.item?.type ?? 'SOFTWARE',
+  tags: [...(props.item?.tags ?? [])],
   description: props.item?.description ?? '',
   version: props.item?.version ?? '',
   websiteUrl: props.item?.websiteUrl ?? '',
@@ -84,6 +86,11 @@ async function save() {
     error.value = '请填写网页访问地址。'
     return
   }
+  const tags = fields.value.tags.map(tag => tag.trim()).filter(Boolean)
+  if (tags.some(tag => tag.length > 80)) {
+    error.value = '每个标签最多 80 个字符。'
+    return
+  }
   const selectedPlatforms = platformChoices.value.filter((value) => value !== CUSTOM_PLATFORM)
   if (isCustomPlatform.value) {
     const value = customPlatform.value.trim()
@@ -102,6 +109,7 @@ async function save() {
   try {
     const result = await adminResources.save(props.item?.id, {
       ...fields.value,
+      tags: tags.map(tag => props.tags.find(name => name.toLowerCase() === tag.toLowerCase()) ?? tag),
       platforms,
       category: props.categories.find((existing) => existing.trim().toLowerCase() === category.toLowerCase()) ?? category,
       downloadUrl: software.value ? fields.value.downloadUrl : '',
@@ -177,6 +185,13 @@ async function toggleInstaller() {
       <label v-if="isCustomPlatform" class="full-field">
         <span>平台名称</span>
         <ElInput ref="platformInput" v-model="customPlatform" maxlength="255" placeholder="输入平台名称" :disabled="busy" required />
+      </label>
+      <label class="full-field">
+        <span>标签</span>
+        <ElSelect v-model="fields.tags" multiple filterable allow-create default-first-option :reserve-keyword="false"
+          aria-label="标签" placeholder="选择已有标签，或输入后按回车创建" :disabled="busy">
+          <ElOption v-for="tag in tags" :key="tag" :label="tag" :value="tag" />
+        </ElSelect>
       </label>
       <label><span>版本号</span><ElInput v-model="fields.version" maxlength="80" placeholder="选填，如 1.2.0" :disabled="busy" /></label>
       <label class="full-field">

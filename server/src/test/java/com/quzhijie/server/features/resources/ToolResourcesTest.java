@@ -43,6 +43,7 @@ class ToolResourcesTest {
 
     @BeforeEach
     void setup() {
+        jdbc.execute("DROP TABLE IF EXISTS tool_resource_tags");
         jdbc.execute("DROP TABLE IF EXISTS tool_resource_icons");
         jdbc.execute("DROP TABLE IF EXISTS tool_resources");
         jdbc.execute("DROP TABLE IF EXISTS file_icons");
@@ -62,6 +63,11 @@ class ToolResourcesTest {
                     installer_file_id CHAR(36) REFERENCES stored_files(id) ON DELETE SET NULL,
                     visible BOOLEAN NOT NULL DEFAULT FALSE, version VARCHAR(80)
                 )
+                """);
+        jdbc.execute("""
+                CREATE TABLE tool_resource_tags (
+                    resource_id CHAR(36) REFERENCES tool_resources(id) ON DELETE CASCADE,
+                    name VARCHAR(80) NOT NULL, PRIMARY KEY (resource_id, name))
                 """);
         jdbc.execute("""
                 CREATE TABLE file_icons (
@@ -236,6 +242,66 @@ class ToolResourcesTest {
                 .isEqualTo("PRIVATE");
         mvc.perform(get("/api/admin/files/" + FILE_ID + "/icon").with(admin))
                 .andExpect(status().isOk()).andExpect(content().bytes(automatic));
+    }
+
+    @Test
+    void publishesOnlyRequestedToolsAndDeduplicatesTheirSharedInstaller() throws Exception {
+        var admin = user("writer").roles("ADMIN");
+        String first = createTool(DRAFT);
+        String second = createTool(DRAFT.replace("Demo tool", "Second"));
+        String outside = createTool(DRAFT.replace("Demo tool", "Outside").replace("\"" + FILE_ID + "\"", "null"));
+        String targets = """
+                {"items":[{"id":"%s","installerFileId":"%s"},{"id":"%s","installerFileId":"%s"}]}
+                """.formatted(first, FILE_ID, second, FILE_ID);
+        String publish = ADMIN + "/publish";
+        mvc.perform(post(publish).contentType(MediaType.APPLICATION_JSON).content(targets))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post(publish).with(user("reader").roles("USER")).contentType(MediaType.APPLICATION_JSON).content(targets))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(publish).with(admin).contentType(MediaType.APPLICATION_JSON).content("{\"items\":[]}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(publish).with(admin).contentType(MediaType.APPLICATION_JSON)
+                        .content(targets.replace(second, outside)))
+                .andExpect(status().isConflict());
+        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$").isEmpty());
+        assertThat(jdbc.queryForObject("SELECT visibility FROM stored_files WHERE id = ?", String.class, FILE_ID))
+                .isEqualTo("PRIVATE");
+        mvc.perform(post(publish).with(admin).contentType(MediaType.APPLICATION_JSON).content(targets))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.entriesShown").value(2))
+                .andExpect(jsonPath("$.filesPublished").value(1));
+        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].installerFileId").value(FILE_ID));
+        mvc.perform(post(publish).with(admin).contentType(MediaType.APPLICATION_JSON).content(targets))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.entriesShown").value(0))
+                .andExpect(jsonPath("$.filesPublished").value(0));
+        assertThat(jdbc.queryForObject("SELECT visible FROM tool_resources WHERE id = ?", Boolean.class, outside)).isFalse();
+    }
+
+    @Test
+    void tagsFollowTheEntryAcrossEditsPublicationAndDeletion() throws Exception {
+        var admin = user("writer").roles("ADMIN");
+        String tagged = DRAFT.replace("\"name\":", "\"tags\":[\" SQL \",\"sql\",\"工具\"],\"name\":");
+        String id = createTool(tagged);
+        mvc.perform(get(ADMIN).with(admin)).andExpect(jsonPath("$[0].tags.length()").value(2));
+        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$").isEmpty());
+        show(id, true);
+        mvc.perform(put(ADMIN + "/" + id).with(admin).contentType(MediaType.APPLICATION_JSON).content(DRAFT))
+                .andExpect(jsonPath("$.tags.length()").value(2));
+        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$[0].tags").value(
+                org.hamcrest.Matchers.containsInAnyOrder("SQL", "工具")));
+        mvc.perform(put(ADMIN + "/" + id).with(admin).contentType(MediaType.APPLICATION_JSON)
+                        .content(DRAFT.replace("\"name\":", "\"tags\":[],\"name\":")))
+                .andExpect(jsonPath("$.tags").isEmpty());
+        mvc.perform(put(ADMIN + "/" + id).with(admin).contentType(MediaType.APPLICATION_JSON).content(tagged))
+                .andExpect(status().isOk());
+        mvc.perform(delete(ADMIN + "/" + id).with(admin)).andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tool_resource_tags", Integer.class)).isZero();
+    }
+
+    private String createTool(String body) throws Exception {
+        return JsonPath.read(mvc.perform(post(ADMIN).with(user("writer").roles("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.id");
     }
 
     private void show(String id, boolean visible) throws Exception {

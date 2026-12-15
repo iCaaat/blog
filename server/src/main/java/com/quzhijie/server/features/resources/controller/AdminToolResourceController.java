@@ -2,6 +2,7 @@ package com.quzhijie.server.features.resources.controller;
 
 import com.quzhijie.server.features.resources.dto.AdminToolResourceItem;
 import com.quzhijie.server.features.resources.dto.ToolResourceWrite;
+import com.quzhijie.server.features.resources.dto.PublishResources;
 import com.quzhijie.server.features.resources.service.ToolResourceService;
 import com.quzhijie.server.features.resources.service.WebsiteIconService;
 import jakarta.validation.Valid;
@@ -57,6 +58,11 @@ public class AdminToolResourceController {
     @PatchMapping("/visibility")
     public VisibilityResult setAllVisible(@Valid @RequestBody ResourceVisibility request) {
         return new VisibilityResult(resources.setAllVisible(request.visible()));
+    }
+
+    @PostMapping("/publish")
+    public PublishResources.Result publish(@Valid @RequestBody PublishResources request) {
+        return resources.publish(request);
     }
 
     @DeleteMapping("/{id}")

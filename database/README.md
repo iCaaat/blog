@@ -49,7 +49,8 @@ SHOW DATABASES;
 | 9 | `tables/file_icons.sql` | 创建应用图标缓存表，引用文件元数据表 |
 | 10 | `tables/tool_resource_icons.sql` | 创建工具收藏的自定义图标表 |
 | 11 | `tables/diary_entries.sql` | 创建日记表 |
-| 12 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
+| 12 | `tables/tool_resource_tags.sql` | 创建工具收藏标签表 |
+| 13 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
 
 第 1、2 步由初始化账号执行。后续建表和校验使用 `blog`。为已有库增加文件功能时，按第 5、6 步依次执行。已有文件功能的数据库接入工具收藏时，直接执行第 7 步，需迁入前台示例时执行第 8 步。
 
@@ -104,6 +105,8 @@ LIMIT 2;
 文件模块的接口、配置和联调说明见 [文件管理后端](../server/src/main/java/com/quzhijie/server/features/files/README.md)。
 
 ## 工具收藏
+
+已有数据库升级时，在启动新版后端前执行 [`tables/tool_resource_tags.sql`](tables/tool_resource_tags.sql)。脚本可重复执行，原有工具默认没有标签。
 
 - 分类作为文本保存在 `tool_resources` 中。条目显示状态由 `visible` 控制，新条目默认隐藏。
 - 软件条目可通过 `installer_file_id` 关联一个安装包，文件存放目录由文件管理模块负责。文件删除后数据库自动解除关联，收藏条目继续保留。

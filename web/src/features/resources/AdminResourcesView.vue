@@ -1,6 +1,6 @@
 <script setup>
 import { ArrowUpRight, Ellipsis, Library, Plus, Search, Trash2 } from '@lucide/vue'
-import { ElButton, ElDialog, ElDropdown, ElDropdownItem, ElDropdownMenu, ElInput, ElMessage, ElMessageBox } from 'element-plus'
+import { ElButton, ElDialog, ElDropdown, ElDropdownItem, ElDropdownMenu, ElInput, ElMessage, ElMessageBox, ElOption, ElSelect } from 'element-plus'
 import 'element-plus/es/components/dialog/style/css'
 import 'element-plus/es/components/message/style/css'
 import 'element-plus/es/components/message-box/style/css'
@@ -11,6 +11,7 @@ import { adminSession } from '../admin/adminSession'
 import ToolResourceEditor from './ToolResourceEditor.vue'
 import AdminToolIcon from './AdminToolIcon.vue'
 import { adminResources } from './resourcesApi.js'
+import { hasTag, tagOptions } from './tags.js'
 import { defaultPlatforms, splitPlatforms } from './platforms.js'
 
 const router = useRouter()
@@ -20,6 +21,8 @@ const loading = ref(false)
 const error = ref('')
 const attempt = ref(0)
 const search = ref('')
+const selectedTag = ref('')
+const tags = computed(() => tagOptions(entries.value))
 const edit = ref(null)
 const editorOpen = ref(false)
 const editorBusy = ref(false)
@@ -31,9 +34,13 @@ const platforms = computed(() => [...new Set([
 ])])
 const matches = computed(() => {
   const query = search.value.trim().toLowerCase()
-  return entries.value.filter((item) => [item.name, item.category, item.description, item.platforms]
-    .some((text) => text?.toLowerCase().includes(query)))
+  return entries.value.filter((item) => hasTag(item, selectedTag.value) &&
+    [item.name, item.category, item.description, item.platforms, ...(item.tags ?? [])]
+      .some((text) => text?.toLowerCase().includes(query)))
 })
+
+const needsPublication = computed(() => matches.value.some(item =>
+  !item.visible || (item.installer && item.installer.visibility !== 'PUBLIC')))
 
 function report(failure) {
   if (failure.status === 401) {
@@ -134,6 +141,36 @@ async function setAllVisible(visible) {
   }
 }
 
+async function publishList() {
+  if (updating.value || !needsPublication.value) return
+  const current = matches.value
+  const items = current.map(({ id, installerFileId }) => ({ id, installerFileId }))
+  const hidden = current.filter(item => !item.visible).length
+  const files = new Set(current.filter(item => item.installer?.visibility === 'PRIVATE').map(item => item.installer.id))
+  const selectedIds = new Set(items.map(item => item.id))
+  const shared = entries.value.some(item => !selectedIds.has(item.id) && files.has(item.installerFileId))
+  const notice = shared ? '部分安装包也被列表外的工具引用，公开后同一文件链接均可下载。' : ''
+  updating.value = 'publish-list'
+  try {
+    try {
+      await ElMessageBox.confirm(
+        `当前列表共 ${items.length} 个工具，将显示 ${hidden} 个条目、公开 ${files.size} 个安装包。${notice}`,
+        '一键公开当前列表', { confirmButtonText: '确认公开', cancelButtonText: '取消', type: 'warning' },
+      )
+    } catch {
+      return
+    }
+    const { entriesShown, filesPublished } = await adminResources.publish(items)
+    ElMessage.success(`已显示 ${entriesShown} 个条目，公开 ${filesPublished} 个安装包`)
+    attempt.value += 1
+  } catch (failure) {
+    ElMessage.error(report(failure))
+    if (failure.status === 409) attempt.value += 1
+  } finally {
+    updating.value = null
+  }
+}
+
 onBeforeRouteLeave(() => !editorBusy.value)
 </script>
 
@@ -154,11 +191,18 @@ onBeforeRouteLeave(() => !editorBusy.value)
     <section class="resource-panel" aria-label="收藏条目">
       <div class="resource-toolbar">
         <ElInput v-model="search" type="search" clearable aria-label="搜索收藏"
-          placeholder="搜索名称、分类或平台">
+          placeholder="搜索名称、分类、平台或标签">
           <template #prefix><Search :size="16" aria-hidden="true" /></template>
         </ElInput>
+        <ElSelect v-if="tags.length || selectedTag" v-model="selectedTag" clearable filterable
+          class="tag-filter" aria-label="按标签筛选收藏" placeholder="全部标签">
+          <ElOption v-for="tag in tags" :key="tag" :label="tag" :value="tag" />
+        </ElSelect>
         <span v-if="!loading && !error" role="status">{{ matches.length }} 个条目</span>
         <div class="bulk-actions">
+          <ElButton size="small" type="primary" :loading="updating === 'publish-list'"
+            :disabled="!!updating || loading || !!error || !needsPublication"
+            @click="publishList">一键公开</ElButton>
           <ElButton size="small" :loading="updating === 'hide-all'"
             :disabled="!!updating || loading || !!error || !entries.some((item) => item.visible)"
             @click="setAllVisible(false)">一键隐藏</ElButton>
@@ -177,6 +221,7 @@ onBeforeRouteLeave(() => !editorBusy.value)
           <div class="resource-copy">
             <h2><AdminToolIcon :item="item" /><span>{{ item.name }}</span></h2>
             <p>{{ item.category }} · {{ item.type === 'SOFTWARE' ? '软件' : '网页' }} · {{ item.visible ? '已显示' : '已隐藏' }}</p>
+            <p v-if="item.tags?.length">{{ item.tags.join(' · ') }}</p>
             <p v-if="item.installer">安装包 {{ item.installer.name }} · {{ item.installer.visibility === 'PUBLIC' ? '公开' : '私有' }}</p>
           </div>
           <div class="row-actions">
@@ -200,16 +245,16 @@ onBeforeRouteLeave(() => !editorBusy.value)
       </ul>
       <div v-else class="resource-state">
         <Library :size="23" aria-hidden="true" />
-        <p>{{ search.trim() ? '没有找到匹配的条目' : '暂时没有收藏条目' }}</p>
-        <ElButton v-if="search.trim()" size="small" @click="search = ''">清除搜索</ElButton>
+        <p>{{ search.trim() || selectedTag ? '没有找到匹配的条目' : '暂时没有收藏条目' }}</p>
+        <ElButton v-if="search.trim() || selectedTag" size="small" @click="search = ''; selectedTag = ''">清除筛选</ElButton>
       </div>
     </section>
 
     <ElDialog v-model="editorOpen" append-to-body destroy-on-close :title="edit ? '编辑工具' : '新增工具'"
       width="min(640px, calc(100% - 28px))" top="5vh" :show-close="!editorBusy"
       :close-on-click-modal="false" :close-on-press-escape="!editorBusy">
-      <ToolResourceEditor v-if="editorOpen" v-model:busy="editorBusy" :item="edit" :categories="categories" :platforms="platforms"
-        @saved="onSaved" @changed="updateEntry" @cancel="editorOpen = false" />
+      <ToolResourceEditor v-if="editorOpen" v-model:busy="editorBusy" :item="edit" :tags="tags" :categories="categories" :platforms="platforms"
+        @saved="onSaved" @changed="attempt++" @cancel="editorOpen = false" />
     </ElDialog>
   </div>
 </template>
@@ -222,6 +267,7 @@ onBeforeRouteLeave(() => !editorBusy.value)
 .resource-panel { border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface); }
 .resource-toolbar { flex-wrap: wrap; padding: 14px 16px; color: var(--color-muted); font-size: 13px; }
 .resource-toolbar .el-input { width: min(310px, 100%); }
+.tag-filter { width: min(150px, 100%); }
 .bulk-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
 .bulk-actions :deep(.el-button) { margin: 0; }
 .resource-list { list-style: none; padding: 0; margin: 0; }

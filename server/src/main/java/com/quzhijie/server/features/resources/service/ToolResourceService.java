@@ -9,6 +9,8 @@ import com.quzhijie.server.features.files.service.StoredFileService;
 import com.quzhijie.server.features.resources.dto.AdminToolResourceItem;
 import com.quzhijie.server.features.resources.dto.ToolResourceItem;
 import com.quzhijie.server.features.resources.dto.ToolResourceWrite;
+import com.quzhijie.server.features.resources.dto.PublishResources;
+import com.quzhijie.server.features.resources.mapper.ToolResourceTagMapper;
 import com.quzhijie.server.features.resources.entity.ToolResource;
 import com.quzhijie.server.features.resources.entity.ToolResource.Type;
 import com.quzhijie.server.features.resources.entity.ToolResourceIcon;
@@ -27,6 +29,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.TreeSet;
+import java.util.HashMap;
 import java.util.stream.Collectors;
 
 @Service
@@ -36,18 +40,21 @@ public class ToolResourceService {
     private final StoredFileService files;
     private final ToolResourceIconMapper icons;
     private final FileIconService fileIcons;
+    private final ToolResourceTagMapper tags;
 
     @Transactional(readOnly = true)
     public List<ToolResourceItem> publicList() {
         var entries = list(true);
         var installers = installers(entries);
         var customIcons = customIconIds(entries);
+        var tagNames = tagsByResource(entries.stream().map(ToolResource::getId).toList());
         return entries.stream().map(entry -> {
             var file = installer(entry, installers);
             String download = publiclyAvailable(file) ? file.getId() : null;
             boolean hasIcon = customIcons.contains(entry.getId())
                     || (download != null && FileIconService.supports(file.getOriginalName()));
-            return ToolResourceItem.from(entry, download, hasIcon ? "/api/resources/" + entry.getId() + "/icon" : null);
+            return ToolResourceItem.from(entry, download, hasIcon ? "/api/resources/" + entry.getId() + "/icon" : null,
+                    tagNames.getOrDefault(entry.getId(), List.of()));
         }).toList();
     }
 
@@ -56,8 +63,10 @@ public class ToolResourceService {
         var entries = list(false);
         var installers = installers(entries);
         var customIcons = customIconIds(entries);
+        var tagNames = tagsByResource(entries.stream().map(ToolResource::getId).toList());
         return entries.stream().map(entry ->
-                AdminToolResourceItem.from(entry, installer(entry, installers), customIcons.contains(entry.getId()))).toList();
+                AdminToolResourceItem.from(entry, installer(entry, installers), customIcons.contains(entry.getId()),
+                        tagNames.getOrDefault(entry.getId(), List.of()))).toList();
     }
 
     @Transactional
@@ -66,7 +75,8 @@ public class ToolResourceService {
         entry.setId(UUID.randomUUID().toString());
         StoredFile installer = apply(entry, request);
         resources.insert(entry);
-        return AdminToolResourceItem.from(entry, installer, saveIcon(entry.getId(), request.iconData()));
+        return AdminToolResourceItem.from(entry, installer, saveIcon(entry.getId(), request.iconData()),
+                saveTags(entry.getId(), request.tags()));
     }
 
     @Transactional
@@ -84,7 +94,7 @@ public class ToolResourceService {
                 .set(ToolResource::getWebsiteUrl, entry.getWebsiteUrl())
                 .set(ToolResource::getDownloadUrl, entry.getDownloadUrl())
                 .set(ToolResource::getInstallerFileId, entry.getInstallerFileId()));
-        return AdminToolResourceItem.from(entry, installer, saveIcon(id, request.iconData()));
+        return AdminToolResourceItem.from(entry, installer, saveIcon(id, request.iconData()), saveTags(id, request.tags()));
     }
 
     @Transactional
@@ -93,7 +103,49 @@ public class ToolResourceService {
         resources.update(Wrappers.<ToolResource>lambdaUpdate()
                 .eq(ToolResource::getId, id).set(ToolResource::isVisible, visible));
         entry.setVisible(visible);
-        return AdminToolResourceItem.from(entry, installer(entry, installers(List.of(entry))), hasCustomIcon(id));
+        return AdminToolResourceItem.from(entry, installer(entry, installers(List.of(entry))), hasCustomIcon(id), tagNames(id));
+    }
+
+    private Map<String, List<String>> tagsByResource(List<String> ids) {
+        if (ids.isEmpty()) return Map.of();
+        return tags.forResources(ids).stream().collect(Collectors.groupingBy(ToolResourceTagMapper.Tag::resourceId,
+                Collectors.mapping(ToolResourceTagMapper.Tag::name, Collectors.toList())));
+    }
+
+    private List<String> tagNames(String id) {
+        return tagsByResource(List.of(id)).getOrDefault(id, List.of());
+    }
+
+    private List<String> saveTags(String id, List<String> requested) {
+        // Older clients omit tags when editing a resource.
+        if (requested == null) return tagNames(id);
+        var distinct = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        requested.forEach(name -> distinct.add(name.strip()));
+        var names = List.copyOf(distinct);
+        tags.clear(id);
+        if (!names.isEmpty()) tags.add(id, names);
+        return names;
+    }
+
+    @Transactional
+    public PublishResources.Result publish(PublishResources request) {
+        var expected = new HashMap<String, String>();
+        for (var target : request.items()) {
+            expected.put(target.id().toString(), Objects.toString(target.installerFileId(), null));
+        }
+        var entries = resources.selectList(Wrappers.<ToolResource>lambdaQuery()
+                .in(ToolResource::getId, expected.keySet()).orderByAsc(ToolResource::getId).last("FOR UPDATE"));
+        if (entries.size() != expected.size() || entries.stream().anyMatch(entry ->
+                !Objects.equals(expected.get(entry.getId()), entry.getInstallerFileId()))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "条目或关联安装包已变更，请刷新列表后重试");
+        }
+        var fileIds = entries.stream().filter(entry -> entry.getType() == Type.SOFTWARE)
+                .map(ToolResource::getInstallerFileId).filter(Objects::nonNull).collect(Collectors.toSet());
+        int published = files.publishInstallers(fileIds);
+        int shown = resources.update(Wrappers.<ToolResource>lambdaUpdate()
+                .in(ToolResource::getId, expected.keySet()).eq(ToolResource::isVisible, false)
+                .set(ToolResource::isVisible, true));
+        return new PublishResources.Result(shown, published);
     }
 
     public byte[] publicIcon(String id) {

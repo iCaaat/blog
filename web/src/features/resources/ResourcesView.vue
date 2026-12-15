@@ -8,6 +8,7 @@ import { publicDownloadUrl } from '../files/adminFilesApi.js'
 import { fetchResources } from './resourcesApi.js'
 import { apiUrl } from '../../api/http.js'
 import ToolIcon from './ToolIcon.vue'
+import { hasTag, tagOptions } from './tags.js'
 import { splitPlatforms } from './platforms.js'
 
 const resources = ref([])
@@ -21,17 +22,20 @@ const types = [
   { id: 'WEB', name: '网页' },
 ]
 const category = ref('')
+const selectedTag = ref('')
+const tags = computed(() => tagOptions(resources.value))
 const type = ref('all')
 const search = ref('')
 const searchInput = ref(null)
 const query = computed(() => search.value.trim().toLowerCase())
-const hasFilters = computed(() => Boolean(category.value || type.value !== 'all' || query.value))
+const hasFilters = computed(() => Boolean(category.value || selectedTag.value || type.value !== 'all' || query.value))
 const isSoftware = (item) => item.type === 'SOFTWARE'
 
 const matches = computed(() => resources.value.filter((item) => {
   if (category.value && item.category !== category.value) return false
+  if (!hasTag(item, selectedTag.value)) return false
   if (type.value !== 'all' && item.type !== type.value) return false
-  return !query.value || [item.name, item.category, item.description, item.platforms]
+  return !query.value || [item.name, item.category, item.description, item.platforms, ...(item.tags ?? [])]
     .some((value) => value?.toLowerCase().includes(query.value))
 }))
 
@@ -52,6 +56,7 @@ watch(attempt, async (_, __, onCleanup) => {
 
 function resetFilters() {
   category.value = ''
+  selectedTag.value = ''
   type.value = 'all'
   search.value = ''
   searchInput.value?.focus()
@@ -104,7 +109,7 @@ async function downloadFromSite(item) {
           class="resource-search"
           type="search"
           aria-label="搜索工具"
-          placeholder="搜索名称、用途或平台"
+          placeholder="搜索名称、用途、平台或标签"
         >
           <template #prefix><Search :size="17" aria-hidden="true" /></template>
         </ElInput>
@@ -133,6 +138,12 @@ async function downloadFromSite(item) {
       </div>
     </div>
 
+    <div v-if="tags.length" class="tag-options" role="group" aria-label="按标签筛选工具">
+      <button type="button" :aria-pressed="!selectedTag" @click="selectedTag = ''">全部标签</button>
+      <button v-for="tag in tags" :key="tag" type="button" :aria-pressed="selectedTag.toLowerCase() === tag.toLowerCase()"
+        @click="selectedTag = tag">{{ tag }}</button>
+    </div>
+
     <p v-if="loading" class="resource-empty" role="status">正在读取工具收藏…</p>
     <div v-else-if="error" class="resource-empty">
       <p role="alert">{{ error }}</p>
@@ -148,6 +159,10 @@ async function downloadFromSite(item) {
         <h2>{{ item.name }} <span v-if="item.version" class="resource-version">{{ item.version }}</span></h2>
         <p class="resource-description">{{ item.description }}</p>
         <p v-if="item.platforms" class="resource-platforms">{{ splitPlatforms(item.platforms).join(' · ') }}</p>
+        <div v-if="item.tags?.length" class="card-tags">
+          <button v-for="tag in item.tags" :key="tag" type="button" :aria-label="'按标签筛选：' + tag"
+            @click="selectedTag = tag">{{ tag }}</button>
+        </div>
         <div class="resource-links">
           <a v-if="item.downloadUrl" class="resource-link" :href="item.downloadUrl" target="_blank" rel="noopener noreferrer">
             <Download :size="15" aria-hidden="true" /> 官方下载
@@ -223,6 +238,14 @@ async function downloadFromSite(item) {
 }
 .type-options button { min-height: 30px; padding-inline: 9px; border-radius: 4px; }
 .type-options button[aria-pressed='true'] { background: var(--color-accent-soft); color: var(--color-accent); }
+.tag-options, .card-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag-options { margin-top: 12px; }
+.tag-options button, .card-tags button {
+  padding: 4px 10px; border: 1px solid var(--color-border); border-radius: 12px;
+  max-width: 100%; overflow-wrap: anywhere; background: var(--color-surface); color: var(--color-muted); cursor: pointer;
+}
+.tag-options button[aria-pressed="true"], .card-tags button:hover { background: var(--color-accent-soft); color: var(--color-accent); }
+.card-tags button { font-size: 12px; }
 .resource-count { margin-block: 13px 10px; color: var(--color-muted); font-size: 13px; }
 .resource-grid {
   display: grid;
