@@ -4,14 +4,12 @@ import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Feather, List, Moon,
 import { RouterLink, useRoute } from 'vue-router'
 import { appearance } from '../../composables/useAppearance'
 import DiaryEntry from './DiaryEntry.vue'
-import { diaryEntries } from './diaryEntries.js'
 import { listPublished, readPublished } from './diaryApi.js'
-import { diaryIndex, diaryMonths, readingEntry } from './diaryReader.js'
+import { diaryMonths, readingEntry } from './diaryReader.js'
 
 const route = useRoute()
 const cover = `${import.meta.env.BASE_URL}images/diary-cover.webp`
-const published = ref([])
-const entries = computed(() => diaryIndex(diaryEntries, published.value))
+const entries = ref([])
 const months = computed(() => diaryMonths(entries.value))
 const index = computed(() => entries.value.findIndex(entry => entry.date === route.query.date))
 const position = computed(() => Math.max(0, index.value))
@@ -35,10 +33,10 @@ watch(reload, async (_, __, onCleanup) => {
   listError.value = false
   try {
     const rows = await listPublished(controller.signal)
-    if (!controller.signal.aborted) published.value = rows
+    if (!controller.signal.aborted) entries.value = rows
   } catch {
     if (!controller.signal.aborted) {
-      published.value = []
+      entries.value = []
       listError.value = true
     }
   } finally {
@@ -50,10 +48,6 @@ watch([current, loading], async ([entry, pending], _, onCleanup) => {
   detail.value = null
   readError.value = ''
   if (pending || !entry) return
-  if (entry.paragraphs || entry.notes) {
-    detail.value = entry
-    return
-  }
   const controller = new AbortController()
   onCleanup(() => controller.abort())
   try {
@@ -111,9 +105,9 @@ watch([current, loading], async ([entry, pending], _, onCleanup) => {
       <div class="sheet">
         <span class="ribbon" aria-hidden="true"><TreePine :size="22" :stroke-width="1.5" /></span>
         <p v-if="loading" class="notice" role="status">正在翻开手记…</p>
+        <p v-else-if="listError" class="notice" role="alert">暂时无法加载日记。<button @click="reload++">重试</button></p>
         <template v-else-if="current">
-          <p v-if="listError" class="notice" role="status">暂时无法加载日记，当前展示示例。<button @click="reload++">重试</button></p>
-          <p v-else-if="route.query.date && index < 0" class="notice" role="status">这一天没有日记，已为你翻到最新一篇。</p>
+          <p v-if="route.query.date && index < 0" class="notice" role="status">这一天没有日记，已为你翻到最新一篇。</p>
           <p v-if="readError" class="notice" role="alert">{{ readError }}<button @click="reload++">重试</button></p>
           <DiaryEntry v-else-if="detail" :key="detail.date" :entry="detail" />
           <p v-else class="notice" role="status">正在加载正文…</p>
@@ -131,7 +125,7 @@ watch([current, loading], async ([entry, pending], _, onCleanup) => {
             <span v-else aria-disabled="true">下一篇<ChevronRight :size="17" /></span>
           </nav>
         </template>
-        <p v-else class="notice">还没有写下第一篇日记。</p>
+        <p v-else class="notice">还没有公开的日记。</p>
       </div>
     </div>
   </main>

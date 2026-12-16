@@ -51,7 +51,8 @@ SHOW DATABASES;
 | 11 | `tables/diary_entries.sql` | 创建日记表 |
 | 12 | `tables/tool_resource_tags.sql` | 创建工具收藏标签表 |
 | 13 | `tables/diary_notes.sql` | 创建分时短记表，引用日记日期 |
-| 14 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
+| 14 | `seed/02_diary_examples.sql` | 按需导入林间手记的五篇公开示例 |
+| 15 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
 
 第 1、2 步由初始化账号执行。后续建表和校验使用 `blog`。为已有库增加文件功能时，按第 5、6 步依次执行。已有文件功能的数据库接入工具收藏时，直接执行第 7 步，需迁入前台示例时执行第 8 步。
 
@@ -72,15 +73,41 @@ SHOW DATABASES;
 
 后台登录账号存放在 `admin_users` 表中，MySQL 连接继续使用 `blog`。管理员通过数据库单独初始化，密码保存为 BCrypt 哈希。初始化 SQL 只负责表结构。
 
+### 已有服务器升级（管理员改密与日记导入）
+
+1. 备份 `admin_users`、`diary_entries`、`diary_notes`，保存现有发布包和外部配置。确认日记两张表已经建立，缺少短记表时先执行 [tables/diary_notes.sql](tables/diary_notes.sql)。
+2. 在项目根目录执行以下命令。第一条为账号表增加 `session_version`，可以重复执行。第二条只用来迁移原来的五篇公开示例。如果不需要这些示例，请跳过第二条。使用批处理模式，遇到错误立即停止，避免提交部分数据。
+
+```sh
+mysql -u blog -p blog < database/migrations/02_admin_session_version.sql
+mysql --default-character-set=utf8mb4 -u blog -p blog < database/seed/02_diary_examples.sql
+```
+
+3. 确认 `SHOW COLUMNS FROM blog.admin_users LIKE 'session_version';` 返回一行，部署配套的后端和前端。保留原有的数据库、Redis、JWT 与文件存储配置。旧令牌缺少会话版本，首次升级后所有账号需重新登录，原密码保持有效。
+4. 管理区右上角「修改密码」只修改当前登录的管理员。新密码至少 12 个字符，UTF-8 编码不超过 72 字节。更新哈希时同步增加该账号的会话版本。旧访问和刷新令牌在下次请求时失效，Redis 旧键按原有效期过期。若手工重置密码，也应在同一条 UPDATE 内执行 `session_version = session_version + 1`。
+5. 在「写日记」检查导入结果。原先已有数据的日期整天跳过，包括私密草稿。若需回退应用，保留新增列，避免删除实际内容。旧后端不会校验会话版本，回退时需同时轮换 JWT 签名密钥，防止旧会话恢复。
+
 ## diary_entries 表
 
 已有库升级时，在部署支持日记的后端之前，以 `blog` 账号执行一次
-[`tables/diary_entries.sql`](tables/diary_entries.sql)。不需要修改文章表或导入前端示例。
+[`tables/diary_entries.sql`](tables/diary_entries.sql)。不需要修改文章表。
 执行 `SHOW CREATE TABLE blog.diary_entries;` 检查主键和状态约束。
 
 每个自然日一篇，日期不做时区转换。正文按纯文本保存。新建时状态为 `draft`，仅管理员可见。
 发布后状态为 `published`，撤回后恢复草稿，方可再次编辑。每次写入都会增加版本号，防止旧页面覆盖更新。
-同一天存在已发布日记时优先展示真实内容，撤回后恢复该日原有的静态示例。
+阅读页只显示数据库中已公开的内容。撤回或删除后不会回退到前端示例。
+
+[`seed/02_diary_examples.sql`](seed/02_diary_examples.sql) 是一次性数据导入脚本，请勿放到日常启动流程。已有日期不会重复导入，手工再次执行会补回已经整天删除的示例。2026-12-08 的标题由三条已公开短记共用，主表正文为空，状态为 draft。其余四篇以原日记形式公开。正文中单独成段的 `![说明](diary-art:forest)` 使用站内公开素材，可保留或整段删除。支持 forest、notebook、river、flowers、lamp，上传的私有图片仍使用文件 ID。
+
+可用以下查询核对日期、状态和短记数量，结果中可能包含导入时已跳过的原有记录。
+
+```sql
+SELECT d.entry_date, d.status, COUNT(n.id) AS notes,
+       COUNT(CASE WHEN n.status = 'published' THEN 1 END) AS public_notes
+FROM blog.diary_entries d LEFT JOIN blog.diary_notes n ON n.entry_date = d.entry_date
+WHERE d.entry_date IN ('2026-12-08','2026-12-07','2026-12-04','2026-11-29','2026-11-25')
+GROUP BY d.entry_date, d.status ORDER BY d.entry_date DESC;
+```
 
 ## diary_notes 表
 

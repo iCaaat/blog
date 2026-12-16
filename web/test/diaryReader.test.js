@@ -1,16 +1,25 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { diaryBlocks, diaryImageIds, diaryMediaReference } from '../src/features/diary/diaryMedia.js'
-import { diaryIndex, diaryMonths, readingEntry } from '../src/features/diary/diaryReader.js'
+import { diaryMonths, readingEntry } from '../src/features/diary/diaryReader.js'
 
-test('published diary replaces a same-day example and withdrawal restores the example', () => {
-  const samples = [{ date: '2026-12-08', title: '示例' }]
-  const real = { date: '2026-12-08', title: '已发布' }
-  const entries = diaryIndex(samples, [real, { date: '2026-12-11' }, { date: '2026-11-30' }])
-  assert.deepEqual(entries.map(row => row.date), ['2026-12-11', '2026-12-08', '2026-11-30'])
-  assert.equal(entries[1], real)
-  assert.deepEqual([...diaryMonths(entries).keys()], ['2026-12', '2026-11'])
-  assert.equal(diaryIndex(samples, [])[0].title, '示例')
+test('only published days appear in the monthly index', () => {
+  const entries = [{ date: '2026-12-11' }, { date: '2026-12-08' }, { date: '2026-11-30' }]
+  const months = diaryMonths(entries)
+  assert.deepEqual([...months.keys()], ['2026-12', '2026-11'])
+  assert.deepEqual(months.get('2026-12'), entries.slice(0, 2))
+  assert.equal(diaryMonths([]).size, 0)
+})
+
+test('editable site artwork uses only bundled images in standalone paragraphs', () => {
+  for (const name of ['forest', 'notebook', 'river', 'flowers', 'lamp']) {
+    const token = `![配图](diary-art:${name})`
+    assert.deepEqual(diaryBlocks([token]), [{ type: 'art', name, alt: '配图' }])
+    assert.equal(diaryImageIds(token).size, 0)
+  }
+  for (const raw of ['![图](diary-art:../secret)', '记录 ![图](diary-art:river)']) {
+    assert.deepEqual(diaryBlocks([raw]), [{ parts: [{ text: raw }] }])
+  }
 })
 
 test('diary reading preserves single newlines and splits blank lines without parsing HTML', () => {

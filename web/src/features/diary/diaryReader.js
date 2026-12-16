@@ -1,9 +1,3 @@
-export function diaryIndex(examples, published) {
-  const byDate = new Map(examples.map(entry => [entry.date, entry]))
-  for (const entry of published) byDate.set(entry.date, entry)
-  return [...byDate.values()].sort((a, b) => b.date.localeCompare(a.date))
-}
-
 export function diaryMonths(entries) {
   const months = new Map()
   for (const entry of entries) {

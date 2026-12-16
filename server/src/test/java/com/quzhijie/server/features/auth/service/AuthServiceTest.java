@@ -41,7 +41,7 @@ class AuthServiceTest {
     void refreshRejectsALreadyRotatedToken() {
         when(users.findByUsername("test-admin")).thenReturn(admin());
         when(sessions.rotate(any(), any(), eq(Duration.ofDays(7)))).thenReturn(true, false);
-        String original = tokens.createRefreshToken("test-admin").getTokenValue();
+        String original = tokens.createRefreshToken("test-admin", 0).getTokenValue();
         var auth = service();
 
         var replacement = auth.refresh(original);
@@ -54,7 +54,7 @@ class AuthServiceTest {
     private AuthService service() {
         var provider = new DaoAuthenticationProvider(new AdminUserDetailsService(users));
         provider.setPasswordEncoder(passwords);
-        return new AuthService(new ProviderManager(provider), users, tokens, sessions);
+        return new AuthService(new ProviderManager(provider), users, tokens, sessions, passwords);
     }
 
     private AdminUser admin() {

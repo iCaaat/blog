@@ -14,6 +14,7 @@ public class AdminUser {
     private Long id;
     private String username;
     private String passwordHash;
+    private int sessionVersion;
     private String role;
     private Boolean enabled;
     private LocalDateTime createdAt;

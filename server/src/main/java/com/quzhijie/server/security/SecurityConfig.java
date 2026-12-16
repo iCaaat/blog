@@ -1,5 +1,7 @@
 package com.quzhijie.server.security;
 
+import com.quzhijie.server.features.auth.mapper.AdminUserMapper;
+import org.springframework.security.oauth2.jwt.BadJwtException;
 import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -34,7 +36,7 @@ public class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, JwtTokenService tokens) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, JwtTokenService tokens, AdminUserMapper users) throws Exception {
         var converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(
                 jwt -> List.of(new SimpleGrantedAuthority(jwt.getClaimAsString("role"))));
@@ -56,10 +58,15 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.HEAD, "/api/diary", "/api/diary/*", "/api/diary/*/images/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/files/*/download", "/api/files/*/preview").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/api/files/*/download", "/api/files/*/preview").permitAll()
-                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/api/admin/**", "/api/auth/password").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer.jwt(jwt -> jwt
-                        .decoder(tokens::decodeAccessToken)
+                        .decoder(value -> {
+                            var access = tokens.decodeAccessToken(value);
+                            var version = users.activeVersion(access.getSubject(), access.getClaimAsString("role"));
+                            if (!JwtTokenService.matchesVersion(access, version)) throw new BadJwtException("登录已失效");
+                            return access;
+                        })
                         .jwtAuthenticationConverter(converter)))
                 .build();
     }

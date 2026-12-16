@@ -6,6 +6,29 @@ import { createAdminSession } from '../src/features/admin/adminSession.js'
 const first = { accessToken: 'access-one', refreshToken: 'refresh-one', role: 'ROLE_ADMIN' }
 const next = { accessToken: 'access-two', refreshToken: 'refresh-two', role: 'ROLE_ADMIN' }
 
+test('password change keeps the session on a wrong password and clears it on success', async () => {
+  const storage = new Map()
+  const auth = createAdminSession(async (path, options) => {
+    if (path === '/auth/login') return first
+    assert.equal(path, '/auth/password')
+    assert.equal(options.headers.Authorization, 'Bearer access-one')
+    const { currentPassword, newPassword } = JSON.parse(options.body)
+    assert.equal(newPassword, 'replacement-fixture')
+    if (currentPassword !== 'old-fixture') throw new ApiError(422)
+  }, {
+    getItem: key => storage.get(key),
+    setItem: (key, value) => storage.set(key, value),
+    removeItem: key => storage.delete(key),
+  })
+  await auth.login('writer', 'old-fixture')
+  await assert.rejects(auth.changePassword('wrong', 'replacement-fixture'), { status: 422 })
+  assert.equal(auth.accessToken, first.accessToken)
+  assert.equal(storage.size, 1)
+  await auth.changePassword('old-fixture', 'replacement-fixture')
+  assert.equal(auth.accessToken, null)
+  assert.equal(storage.size, 0)
+})
+
 test('concurrent authenticated requests share one refresh and store the rotated token', async () => {
   const storage = new Map()
   let refreshCalls = 0

@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import 'element-plus/es/components/message/style/css'
 import { RouterLink, RouterView } from 'vue-router'
 import AppearanceSettings from '../appearance/AppearanceSettings.vue'
+import ChangePassword from './ChangePassword.vue'
 import { adminSession } from './adminSession'
 import { useRouter } from 'vue-router'
 
@@ -36,6 +37,7 @@ async function logout() {
         </RouterLink>
         <div class="admin-header-actions">
           <RouterLink class="text-link" :to="{ name: 'home' }">返回博客 <ArrowUpRight :size="15" aria-hidden="true" /></RouterLink>
+          <ChangePassword />
           <button class="text-link logout-button" type="button" @click="logout"><LogOut :size="15" aria-hidden="true" /> 退出</button>
           <AppearanceSettings />
         </div>
@@ -72,7 +74,8 @@ async function logout() {
   gap: 14px;
 }
 .logout-button { border: 0; padding: 0; background: transparent; font: inherit; cursor: pointer; }
-.admin-header-inner { justify-content: space-between; min-height: 70px; }
+.admin-header-inner { justify-content: space-between; min-height: 70px; flex-wrap: wrap; padding-block: 10px; }
+.admin-header-actions { flex-wrap: wrap; }
 .admin-brand { gap: 10px; font-size: 15px; font-weight: 750; white-space: nowrap; }
 .brand-icon {
   display: grid;
@@ -117,8 +120,8 @@ async function logout() {
   .admin-nav a svg { width: 14px; }
 }
 @media (max-width: 480px) {
-  .admin-header-inner { flex-wrap: wrap; padding-block: 10px; gap: 7px 16px; }
-  .admin-header-actions { gap: 8px; }
+  .admin-header-inner { gap: 7px 16px; }
+  .admin-header-actions { gap: 8px; font-size: 12px; }
   .admin-header-actions .text-link { font-size: 12px; }
   .brand-separator, .brand-area { display: none; }
 }

@@ -69,12 +69,16 @@ public class JwtTokenService {
         return decode(value, "REFRESH");
     }
 
-    public Jwt createAccessToken(String username, String role) {
-        return create(username, role, "ACCESS", accessExpiration);
+    public Jwt createAccessToken(String username, String role, int version) {
+        return create(username, role, version, "ACCESS", accessExpiration);
     }
 
-    public Jwt createRefreshToken(String username) {
-        return create(username, null, "REFRESH", refreshExpiration);
+    public Jwt createRefreshToken(String username, int version) {
+        return create(username, null, version, "REFRESH", refreshExpiration);
+    }
+
+    public static boolean matchesVersion(Jwt jwt, Integer version) {
+        return version != null && version.toString().equals(jwt.getClaimAsString("ver"));
     }
 
     public Duration refreshExpiration() {
@@ -89,7 +93,7 @@ public class JwtTokenService {
         return jwt;
     }
 
-    private Jwt create(String username, String role, String type, Duration lifetime) {
+    private Jwt create(String username, String role, int version, String type, Duration lifetime) {
         Instant now = Instant.now();
         var claims = JwtClaimsSet.builder()
                 .issuer(ISSUER)
@@ -97,6 +101,7 @@ public class JwtTokenService {
                 .id(UUID.randomUUID().toString())
                 .issuedAt(now)
                 .expiresAt(now.plus(lifetime))
+                .claim("ver", Integer.toString(version))
                 .claim("type", type);
         if (role != null) {
             claims.claim("role", role);

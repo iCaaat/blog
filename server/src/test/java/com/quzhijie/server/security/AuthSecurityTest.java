@@ -1,9 +1,11 @@
 package com.quzhijie.server.security;
 
 import com.quzhijie.server.features.auth.dto.TokenResponse;
+import com.quzhijie.server.features.auth.mapper.AdminUserMapper;
 import com.quzhijie.server.features.auth.service.AuthService;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -35,12 +37,21 @@ class AuthSecurityTest {
     @MockitoBean
     private AuthService auth;
 
+    @MockitoBean
+    private AdminUserMapper users;
+
+    @BeforeEach
+    void accounts() {
+        when(users.activeVersion("test-admin", "ROLE_ADMIN")).thenReturn(0);
+        when(users.activeVersion("test-editor", "ROLE_EDITOR")).thenReturn(0);
+    }
+
     @Test
     void rememberedLoginRotatesTheRefreshCookieAndRevokesItOnLogout() throws Exception {
         var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         when(auth.login("test-admin", "test-password"))
                 .thenReturn(new TokenResponse("access-one", "refresh-one", "test-admin", "ROLE_ADMIN"));
-        var access = tokens.createAccessToken("test-admin", "ROLE_ADMIN").getTokenValue();
+        var access = tokens.createAccessToken("test-admin", "ROLE_ADMIN", 0).getTokenValue();
         when(auth.refresh("refresh-one"))
                 .thenReturn(new TokenResponse(access, "refresh-two", "test-admin", "ROLE_ADMIN"));
 
@@ -73,7 +84,7 @@ class AuthSecurityTest {
     @Test
     void requiresAnAccessTokenForPrivateEndpoints() throws Exception {
         var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
-        String refreshToken = tokens.createRefreshToken("test-admin").getTokenValue();
+        String refreshToken = tokens.createRefreshToken("test-admin", 0).getTokenValue();
 
         mvc.perform(get("/api/auth/me")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/auth/me").header(AUTHORIZATION, "Bearer " + refreshToken))
@@ -83,7 +94,7 @@ class AuthSecurityTest {
     @Test
     void acceptsAnIssuedAccessTokenForTheCurrentUser() throws Exception {
         var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
-        var access = tokens.createAccessToken("test-admin", "ROLE_ADMIN");
+        var access = tokens.createAccessToken("test-admin", "ROLE_ADMIN", 0);
 
         mvc.perform(get("/api/auth/me").header(AUTHORIZATION, "Bearer " + access.getTokenValue()))
                 .andExpect(status().isOk())
@@ -94,8 +105,10 @@ class AuthSecurityTest {
     @Test
     void deniesPrivateEndpointsToAuthenticatedUsersWithoutAdminRole() throws Exception {
         var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
-        var access = tokens.createAccessToken("test-editor", "ROLE_EDITOR");
+        var access = tokens.createAccessToken("test-editor", "ROLE_EDITOR", 0);
         mvc.perform(get("/api/admin/posts").header(AUTHORIZATION, "Bearer " + access.getTokenValue()))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/auth/password").header(AUTHORIZATION, "Bearer " + access.getTokenValue()))
                 .andExpect(status().isForbidden());
     }
 }

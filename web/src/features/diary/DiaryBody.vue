@@ -5,19 +5,20 @@ import { diaryBlocks } from './diaryMedia.js'
 const props = defineProps({
   paragraphs: { type: Array, required: true },
   resolve: { type: Function, required: true },
-  sampleImage: Object,
 })
-const blocks = computed(() => {
-  const content = diaryBlocks(props.paragraphs)
-  if (props.sampleImage) content.splice(1, 0, { type: 'photo', ...props.sampleImage })
-  return content
-})
+const blocks = computed(() => diaryBlocks(props.paragraphs))
+const images = `${import.meta.env.BASE_URL}images`
+const sketches = `url("${images}/diary-sketches.webp")`
 </script>
 
 <template>
   <template v-for="(block, index) in blocks" :key="index">
-    <figure v-if="block.type === 'photo'" :class="{ uploaded: block.id }">
-      <img :src="block.src || resolve(block.id)" :alt="block.alt || block.caption || '日记照片'" />
+    <template v-if="block.type === 'art'">
+      <figure v-if="block.name === 'forest'"><img :src="`${images}/forest.jpg`" :alt="block.alt" /></figure>
+      <div v-else class="sketch" :class="block.name" role="img" :aria-label="block.alt"></div>
+    </template>
+    <figure v-else-if="block.type === 'photo'" class="uploaded">
+      <img :src="resolve(block.id)" :alt="block.caption || '日记照片'" />
       <figcaption v-if="block.caption">{{ block.caption }}</figcaption>
     </figure>
     <p v-else><template v-for="(part, i) in block.parts" :key="i"><img v-if="part.id" class="sticker"
@@ -26,6 +27,24 @@ const blocks = computed(() => {
 </template>
 
 <style scoped>
+.sketch {
+  width: min(78%, 365px);
+  margin: clamp(28px, 5vh, 60px) auto 0;
+  aspect-ratio: 1.5;
+  background-image: v-bind(sketches);
+  background-size: 200% 200%;
+  mix-blend-mode: multiply;
+}
+.river { background-position: right top; }
+.flowers { background-position: left bottom; }
+.lamp { background-position: right bottom; }
+.night .sketch, .dark .preview .sketch {
+  mix-blend-mode: normal;
+  background-color: white;
+  border: 9px solid white;
+  filter: sepia(.22) brightness(.88);
+  transform: rotate(1.5deg);
+}
 p {
   white-space: pre-wrap;
   --line: 2em;
@@ -65,6 +84,7 @@ figure.uploaded img { width: 100%; height: auto; aspect-ratio: auto; object-fit:
 figcaption { margin: 6px 4px 0; color: #4a453b; font: 14px/1.6 var(--font-ui); text-align: center; }
 .sticker { display: inline-block; width: auto; height: auto; max-width: min(6em, 100%); max-height: 4em; vertical-align: middle; }
 @media (min-width: 821px) and (max-height: 820px) {
+  .sketch { width: min(74%, 320px); margin-top: 26px; }
   figure { width: min(88%, 458px); margin-block: 25px; }
 }
 @media (max-width: 820px) {

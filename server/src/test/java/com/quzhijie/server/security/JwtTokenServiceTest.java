@@ -24,14 +24,14 @@ class JwtTokenServiceTest {
     void rejectsTokensSignedByAnotherKey() {
         var other = new JwtTokenService("different-isolated-auth-test-key-fc47fe48",
                 Duration.ofMinutes(15), Duration.ofDays(7));
-        var token = other.createAccessToken("test-admin", "ROLE_ADMIN");
+        var token = other.createAccessToken("test-admin", "ROLE_ADMIN", 0);
 
         assertThatThrownBy(() -> tokens.decodeAccessToken(token.getTokenValue())).isInstanceOf(JwtException.class);
     }
 
     @Test
     void refreshEndpointDoesNotAcceptAnAccessToken() {
-        var token = tokens.createAccessToken("test-admin", "ROLE_ADMIN");
+        var token = tokens.createAccessToken("test-admin", "ROLE_ADMIN", 0);
 
         assertThatThrownBy(() -> tokens.decodeRefreshToken(token.getTokenValue())).isInstanceOf(JwtException.class);
     }
@@ -53,8 +53,8 @@ class JwtTokenServiceTest {
 
     @Test
     void refreshTokensHaveIndependentIdentifiers() {
-        var first = tokens.createRefreshToken("test-admin");
-        var second = tokens.createRefreshToken("test-admin");
+        var first = tokens.createRefreshToken("test-admin", 0);
+        var second = tokens.createRefreshToken("test-admin", 0);
 
         assertThat(tokens.decodeRefreshToken(first.getTokenValue()).getId()).isNotEqualTo(second.getId());
     }

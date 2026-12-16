@@ -88,6 +88,14 @@ export function createAdminSession(send = request, storage = defaultStorage) {
         body: JSON.stringify({ username, password, remember }),
       })))
     },
+    async changePassword(currentPassword, newPassword) {
+      await authenticatedRequest('/auth/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      })
+      clear()
+    },
     async logout() {
       try {
         if (!await restore()) return

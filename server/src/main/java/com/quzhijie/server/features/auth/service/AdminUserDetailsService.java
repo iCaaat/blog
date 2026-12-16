@@ -1,6 +1,8 @@
 package com.quzhijie.server.features.auth.service;
 
 import com.quzhijie.server.features.auth.mapper.AdminUserMapper;
+import com.quzhijie.server.features.auth.entity.AdminUser;
+import org.springframework.security.core.authority.AuthorityUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -19,10 +21,17 @@ public class AdminUserDetailsService implements UserDetailsService {
         if (user == null) {
             throw new UsernameNotFoundException("账号不存在");
         }
-        return User.withUsername(user.getUsername())
-                .password(user.getPasswordHash())
-                .authorities(user.getRole())
-                .disabled(!Boolean.TRUE.equals(user.getEnabled()))
-                .build();
+        return new Principal(user);
+    }
+
+    // Use the version read with the hash checked at login, even during concurrent password changes.
+    static final class Principal extends User {
+        final int sessionVersion;
+
+        Principal(AdminUser user) {
+            super(user.getUsername(), user.getPasswordHash(), Boolean.TRUE.equals(user.getEnabled()),
+                    true, true, true, AuthorityUtils.createAuthorityList(user.getRole()));
+            sessionVersion = user.getSessionVersion();
+        }
     }
 }

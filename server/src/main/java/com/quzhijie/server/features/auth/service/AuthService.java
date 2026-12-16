@@ -10,6 +10,7 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.stereotype.Service;
@@ -26,6 +27,7 @@ public class AuthService {
     private final AdminUserMapper adminUsers;
     private final JwtTokenService tokens;
     private final RedisTokenSessionService sessions;
+    private final PasswordEncoder passwords;
 
     public TokenResponse login(String username, String password) {
         if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
@@ -39,8 +41,9 @@ public class AuthService {
                     .map(GrantedAuthority::getAuthority)
                     .filter(authority -> authority.startsWith("ROLE_"))
                     .findFirst().orElseThrow();
-            Jwt access = tokens.createAccessToken(subject, role);
-            Jwt refresh = tokens.createRefreshToken(subject);
+            int version = ((AdminUserDetailsService.Principal) authentication.getPrincipal()).sessionVersion;
+            Jwt access = tokens.createAccessToken(subject, role, version);
+            Jwt refresh = tokens.createRefreshToken(subject, version);
             adminUsers.updateLastLogin(subject, LocalDateTime.now(ZoneOffset.UTC));
             sessions.create(refresh, tokens.refreshExpiration());
             return new TokenResponse(access.getTokenValue(), refresh.getTokenValue(), subject, role);
@@ -52,15 +55,33 @@ public class AuthService {
     public TokenResponse refresh(String rawToken) {
         Jwt previous = decodeRefreshToken(rawToken);
         var user = adminUsers.findByUsername(previous.getSubject());
-        if (user == null || !Boolean.TRUE.equals(user.getEnabled())) {
+        if (user == null || !Boolean.TRUE.equals(user.getEnabled())
+                || !JwtTokenService.matchesVersion(previous, user.getSessionVersion())) {
             throw invalidRefreshToken();
         }
-        Jwt access = tokens.createAccessToken(user.getUsername(), user.getRole());
-        Jwt next = tokens.createRefreshToken(user.getUsername());
+        Jwt access = tokens.createAccessToken(user.getUsername(), user.getRole(), user.getSessionVersion());
+        Jwt next = tokens.createRefreshToken(user.getUsername(), user.getSessionVersion());
         if (!sessions.rotate(previous, next, tokens.refreshExpiration())) {
             throw invalidRefreshToken();
         }
         return new TokenResponse(access.getTokenValue(), next.getTokenValue(), user.getUsername(), user.getRole());
+    }
+
+    public void changePassword(Jwt access, String current, String replacement) {
+        if (current == null || current.isBlank() || current.getBytes(StandardCharsets.UTF_8).length > 72
+                || replacement == null || replacement.isBlank() || replacement.codePointCount(0, replacement.length()) < 12
+                || replacement.getBytes(StandardCharsets.UTF_8).length > 72 || replacement.equals(current)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请检查密码长度，并使用与当前密码不同的新密码");
+        }
+        var user = adminUsers.findByUsername(access.getSubject());
+        if (user == null || !Boolean.TRUE.equals(user.getEnabled()) || !"ROLE_ADMIN".equals(user.getRole())
+                || !JwtTokenService.matchesVersion(access, user.getSessionVersion())) throw invalidCredentials();
+        if (!passwords.matches(current, user.getPasswordHash())) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "当前密码不正确");
+        }
+        if (adminUsers.changePassword(user.getId(), user.getSessionVersion(), passwords.encode(replacement)) != 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "账号已更新，请重新登录");
+        }
     }
 
     public void logout(String username, String rawToken) {

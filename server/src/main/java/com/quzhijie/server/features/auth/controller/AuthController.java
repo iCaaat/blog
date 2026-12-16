@@ -1,6 +1,7 @@
 package com.quzhijie.server.features.auth.controller;
 
 import com.quzhijie.server.features.auth.dto.CurrentUserResponse;
+import com.quzhijie.server.features.auth.dto.ChangePasswordRequest;
 import com.quzhijie.server.features.auth.dto.LoginRequest;
 import com.quzhijie.server.features.auth.dto.RefreshTokenRequest;
 import com.quzhijie.server.features.auth.dto.TokenResponse;
@@ -56,6 +57,14 @@ public class AuthController {
                     .body(authService.refresh(request.refreshToken()));
         }
         return cookieSession(authService.refresh(cookieToken(cookie, http)), http);
+    }
+
+    @PostMapping(path = "/password", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Void> changePassword(@AuthenticationPrincipal Jwt jwt,
+                                                @RequestBody ChangePasswordRequest request, HttpServletRequest http) {
+        authService.changePassword(jwt, request.currentPassword(), request.newPassword());
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.SET_COOKIE, cookie("", Duration.ZERO, http)).build();
     }
 
     @PostMapping("/logout")

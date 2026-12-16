@@ -11,7 +11,6 @@ const imageUrl = id => apiUrl(`/diary/${props.entry.date}/images/${id}`)
 const weekday = computed(() => new Date(props.entry.date).toLocaleDateString('zh-CN', {
   weekday: 'long', timeZone: 'UTC',
 }))
-const sketches = `url("${import.meta.env.BASE_URL}images/diary-sketches.webp")`
 </script>
 
 <template>
@@ -25,17 +24,16 @@ const sketches = `url("${import.meta.env.BASE_URL}images/diary-sketches.webp")`
     </RouterLink>
     <h2 id="diary-title">{{ entry.title || '当日手记' }}</h2>
     <div v-if="entry.paragraphs?.length" class="legacy-body">
-      <DiaryBody :paragraphs="entry.paragraphs" :sample-image="entry.image" :resolve="imageUrl" />
+      <DiaryBody :paragraphs="entry.paragraphs" :resolve="imageUrl" />
     </div>
     <ol v-if="entry.notes?.length" class="notes" aria-label="当天的短记">
       <li v-for="(note, index) in entry.notes" :key="index">
         <time class="note-time" :datetime="`${entry.date}T${note.time}`">{{ note.time }}</time>
         <div class="note-body">
-          <DiaryBody :paragraphs="note.paragraphs" :sample-image="note.image" :resolve="imageUrl" />
+          <DiaryBody :paragraphs="note.paragraphs" :resolve="imageUrl" />
         </div>
       </li>
     </ol>
-    <div v-if="entry.sketch" class="sketch" :class="entry.sketch" aria-hidden="true"></div>
   </article>
 </template>
 
@@ -79,28 +77,9 @@ h2 {
   font: 700 clamp(36px, 3.4vw, 54px)/1.3 var(--script);
   letter-spacing: .08em;
 }
-.sketch {
-  width: min(78%, 365px);
-  margin: clamp(28px, 5vh, 60px) auto 0;
-  aspect-ratio: 1.5;
-  background-image: v-bind(sketches);
-  background-size: 200% 200%;
-  mix-blend-mode: multiply;
-}
-.river { background-position: right top; }
-.flowers { background-position: left bottom; }
-.lamp { background-position: right bottom; }
-.night .sketch {
-  mix-blend-mode: normal;
-  background-color: white;
-  border: 9px solid white;
-  filter: sepia(.22) brightness(.88);
-  transform: rotate(1.5deg);
-}
 @media (min-width: 821px) and (max-height: 820px) {
   article { padding-bottom: 26px; }
   h2 { margin-block: 20px 14px; }
-  .sketch { width: min(74%, 320px); margin-top: 26px; }
 }
 @media (max-width: 820px) {
   .date-link time { font-size: 13px; gap: 1px 13px; }
