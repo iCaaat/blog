@@ -3,6 +3,15 @@ import assert from 'node:assert/strict'
 import { diaryBlocks, diaryImageIds, diaryMediaReference } from '../src/features/diary/diaryMedia.js'
 import { diaryMonths, readingEntry } from '../src/features/diary/diaryReader.js'
 
+test('only supported public weather effects reach the reader', () => {
+  for (const weatherEffect of ['sun', 'cloud', 'fog', 'rain', 'snow']) {
+    assert.equal(readingEntry({ body: '', weatherEffect }).weatherEffect, weatherEffect)
+  }
+  for (const weatherEffect of [undefined, null, 'unknown', 'rain snow']) {
+    assert.equal(readingEntry({ body: '', weatherEffect }).weatherEffect, null)
+  }
+})
+
 test('only published days appear in the monthly index', () => {
   const entries = [{ date: '2026-12-11' }, { date: '2026-12-08' }, { date: '2026-11-30' }]
   const months = diaryMonths(entries)

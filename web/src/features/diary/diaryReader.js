@@ -12,7 +12,10 @@ function paragraphs(body) {
   return body.split(/\r?\n\s*\r?\n/).filter(p => p.trim())
 }
 
-export function readingEntry({ date, title, body, notes = [] }) {
+const effects = ['sun', 'cloud', 'fog', 'rain', 'snow']
+
+export function readingEntry({ date, title, body, notes = [], weatherEffect }) {
   return { date, title, paragraphs: paragraphs(body),
+    weatherEffect: effects.includes(weatherEffect) ? weatherEffect : null,
     notes: notes.map(note => ({ time: note.time, paragraphs: paragraphs(note.body) })) }
 }

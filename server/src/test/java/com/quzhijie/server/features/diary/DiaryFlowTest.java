@@ -2,6 +2,8 @@ package com.quzhijie.server.features.diary;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -52,8 +54,11 @@ class DiaryFlowTest {
         mvc.perform(put(first).with(admin).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"body\":\"note\",\"revision\":0,\"publish\":true,\"weather\":" + data + "}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.weather.city").value("Shenzhen"));
-        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$.weather").doesNotHaveJsonPath());
-        mvc.perform(get("/api/diary")).andExpect(jsonPath("$[0].weather").doesNotHaveJsonPath());
+        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$.weather").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.weatherEffect").value("cloud"))
+                .andExpect(jsonPath("$.*").value(org.hamcrest.Matchers.hasSize(5)));
+        mvc.perform(get("/api/diary")).andExpect(jsonPath("$[0].weather").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$[0].weatherEffect").doesNotHaveJsonPath());
         mvc.perform(put(path).with(admin).contentType(MediaType.APPLICATION_JSON).content(data))
                 .andExpect(status().isConflict());
         mvc.perform(put(path).with(admin).contentType(MediaType.APPLICATION_JSON).content(data.replace("14,", "32,")))
@@ -68,11 +73,24 @@ class DiaryFlowTest {
         mvc.perform(delete(path + "?version=" + version).with(admin)).andExpect(status().isConflict());
         mvc.perform(delete(path + "?version=" + jdbc.queryForObject(query, String.class)).with(admin))
                 .andExpect(status().isNoContent());
+        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$.weatherEffect").doesNotExist());
         mvc.perform(put(path).with(admin).contentType(MediaType.APPLICATION_JSON).content(data))
                 .andExpect(status().isOk());
         mvc.perform(post(first + "/unpublish?revision=1").with(admin)).andExpect(status().isOk());
+        mvc.perform(get(PUBLIC)).andExpect(status().isNotFound());
         mvc.perform(delete(first + "?revision=2").with(admin)).andExpect(status().isNoContent());
         org.assertj.core.api.Assertions.assertThat(jdbc.queryForList(query)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({",午后小雪,snow", ",随手记录,", "1,晴,sun", "48,雾,fog", "85,阵雪,snow", "95,雷雨,rain", "51,毛毛雨,rain"})
+    void publicEffectsUseCodesOrManualDescriptions(Integer code, String text, String effect,
+                                                   @Autowired JdbcTemplate jdbc) throws Exception {
+        jdbc.update("INSERT INTO diary_entries VALUES ('2026-12-14','Day','Body','published',1)");
+        jdbc.update("""
+                INSERT INTO diary_weather VALUES ('2026-12-14','Private',22,114,?,?,1,2,'manual','1')
+                """, text, code);
+        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$.weatherEffect").value(effect));
     }
 
     @Test

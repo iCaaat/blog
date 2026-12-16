@@ -23,5 +23,6 @@ public record DiaryResponse(LocalDate date, String title, String body, String st
 
     public record Summary(LocalDate date, String title, String status) {}
     public record PublicSummary(LocalDate date, String title) {}
-    public record Published(LocalDate date, String title, String body, List<PublicNote> notes) {}
+    public record Published(LocalDate date, String title, String body, List<PublicNote> notes,
+                            String weatherEffect) {}
 }

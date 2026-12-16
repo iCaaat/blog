@@ -1,9 +1,10 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
-import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Feather, List, Moon, NotebookPen, Sun, TreePine } from '@lucide/vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
+import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, CloudOff, CloudSun, Feather, List, Moon, NotebookPen, Sun, TreePine } from '@lucide/vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { appearance } from '../../composables/useAppearance'
 import DiaryEntry from './DiaryEntry.vue'
+import DiaryWeatherEffect from './DiaryWeatherEffect.vue'
 import { listPublished, readPublished } from './diaryApi.js'
 import { diaryMonths, readingEntry } from './diaryReader.js'
 
@@ -21,6 +22,33 @@ const readError = ref('')
 const reload = ref(0)
 const open = ref(false)
 const night = ref(appearance.colorMode === 'dark')
+const landscape = ref(null)
+const sheet = ref(null)
+const ready = ref(false)
+const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
+const reduced = ref(motion.matches)
+const syncMotion = () => { reduced.value = motion.matches }
+motion.addEventListener('change', syncMotion)
+onUnmounted(() => motion.removeEventListener('change', syncMotion))
+
+const weatherKey = 'blog.diary.weatherEffects'
+const effectsOn = ref(true)
+try { effectsOn.value = localStorage.getItem(weatherKey) !== 'off' } catch {}
+function toggleWeather() {
+  effectsOn.value = !effectsOn.value
+  try { localStorage.setItem(weatherKey, effectsOn.value ? 'on' : 'off') } catch {}
+}
+
+// Wait for this page's artwork without delaying the text or reviving a previous date.
+watch(detail, async (entry, _, onCleanup) => {
+  ready.value = false
+  if (!entry?.weatherEffect) return
+  let cancelled = false
+  onCleanup(() => { cancelled = true })
+  const images = [landscape.value, ...sheet.value.querySelectorAll('article img')]
+  await Promise.allSettled(images.map(image => image.decode()))
+  if (!cancelled) ready.value = true
+}, { flush: 'post' })
 const pageLink = entry => ({ name: 'diary', query: { date: entry.date } })
 const number = n => String(n).padStart(2, '0')
 
@@ -62,10 +90,14 @@ watch([current, loading], async ([entry, pending], _, onCleanup) => {
 <template>
   <main class="diary" :class="{ night }" @keydown.esc="open = false">
     <header class="cover">
-      <img class="landscape" :src="cover" alt="" fetchpriority="high" />
+      <img ref="landscape" class="landscape" :src="cover" alt="" fetchpriority="high" />
       <div class="toolbar">
         <RouterLink :to="{ name: 'hub' }"><ArrowLeft :size="18" />站点导航</RouterLink>
         <RouterLink class="write" :to="{ name: 'admin-diary' }"><NotebookPen :size="17" />写日记</RouterLink>
+        <button v-if="detail?.weatherEffect && !reduced" type="button" aria-label="天气特效"
+          :aria-pressed="effectsOn" :title="effectsOn ? '关闭天气特效' : '开启天气特效'" @click="toggleWeather">
+          <CloudSun v-if="effectsOn" :size="19" /><CloudOff v-else :size="19" />
+        </button>
         <button type="button" :aria-label="night ? '日间阅读' : '夜间阅读'" @click="night = !night">
           <Sun v-if="night" :size="19" /><Moon v-else :size="19" />
         </button>
@@ -102,7 +134,7 @@ watch([current, loading], async ([entry, pending], _, onCleanup) => {
     </header>
 
     <div class="paper">
-      <div class="sheet">
+      <div ref="sheet" class="sheet">
         <span class="ribbon" aria-hidden="true"><TreePine :size="22" :stroke-width="1.5" /></span>
         <p v-if="loading" class="notice" role="status">正在翻开手记…</p>
         <p v-else-if="listError" class="notice" role="alert">暂时无法加载日记。<button @click="reload++">重试</button></p>
@@ -128,6 +160,8 @@ watch([current, loading], async ([entry, pending], _, onCleanup) => {
         <p v-else class="notice">还没有公开的日记。</p>
       </div>
     </div>
+    <DiaryWeatherEffect v-if="ready && detail?.weatherEffect && effectsOn && !reduced"
+      :key="detail.date" :kind="detail.weatherEffect" :cover="landscape" :night="night" />
   </main>
 </template>
 
@@ -198,6 +232,8 @@ watch([current, loading], async ([entry, pending], _, onCleanup) => {
   text-shadow: 0 1px 4px #102e29;
 }
 .toolbar button { width: 42px; border-radius: 50%; background: #0a282859; }
+.toolbar button + button { margin-left: 6px; }
+.toolbar button[aria-pressed="false"] { color: #efe7d5; }
 .toolbar button:hover, .cover .toggle:hover { background: #0a2828ab; }
 .toolbar a:hover, .pager a:hover { text-decoration: underline; text-underline-offset: 5px; }
 .cover-title h1 {

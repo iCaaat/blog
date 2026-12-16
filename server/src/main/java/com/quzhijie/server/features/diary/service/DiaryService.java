@@ -80,7 +80,30 @@ public class DiaryService {
         boolean legacyPublished = entry.getStatus().equals("published");
         if (!legacyPublished && visible.isEmpty()) throw missing();
         String title = legacyPublished || entry.getBody().isEmpty() ? entry.getTitle() : "";
-        return new DiaryResponse.Published(date, title, legacyPublished ? entry.getBody() : "", visible);
+        return new DiaryResponse.Published(date, title, legacyPublished ? entry.getBody() : "", visible,
+                weatherEffect(weather.find(date)));
+    }
+
+    // Only a fixed visual category may leave the admin weather snapshot.
+    private static String weatherEffect(DiaryWeather snapshot) {
+        if (snapshot == null) return null;
+        if (snapshot.weatherCode() != null) {
+            return switch (snapshot.weatherCode()) {
+                case 0, 1 -> "sun";
+                case 2, 3 -> "cloud";
+                case 45, 48 -> "fog";
+                case 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99 -> "rain";
+                case 71, 73, 75, 77, 85, 86 -> "snow";
+                default -> null;
+            };
+        }
+        String text = snapshot.description();
+        if (text.contains("雪")) return "snow";
+        if (text.contains("雨")) return "rain";
+        if (text.contains("雾")) return "fog";
+        if (text.contains("阴") || text.contains("云")) return "cloud";
+        if (text.contains("晴")) return "sun";
+        return null;
     }
 
     public List<DiaryResponse.Summary> list() {
