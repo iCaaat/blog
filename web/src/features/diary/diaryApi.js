@@ -36,3 +36,13 @@ export function withdrawNote(date, { id, revision }) {
 export function deleteDraft(date, { id, revision }) {
   return adminSession.request(`${base}/${encodeURIComponent(date)}/notes/${id}?revision=${revision}`, { method: 'DELETE' })
 }
+
+export function saveWeather(date, weather) {
+  return adminSession.request(`${base}/${encodeURIComponent(date)}/weather`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(weather),
+  })
+}
+
+export function clearWeather(date, version) {
+  return adminSession.request(`${base}/${encodeURIComponent(date)}/weather?version=${encodeURIComponent(version)}`, { method: 'DELETE' })
+}

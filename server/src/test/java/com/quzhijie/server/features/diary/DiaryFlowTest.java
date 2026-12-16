@@ -32,14 +32,47 @@ class DiaryFlowTest {
     private MockMvc mvc;
 
     @BeforeEach
-    void setup(@Autowired WebApplicationContext context, @Autowired JdbcTemplate jdbc) {
-        jdbc.execute("""
-            CREATE TABLE IF NOT EXISTS diary_entries (
-                entry_date DATE PRIMARY KEY, title VARCHAR(120) NOT NULL, body MEDIUMTEXT NOT NULL,
-                status VARCHAR(12) NOT NULL, revision INT NOT NULL
-            )
-            """);
+    void setup(@Autowired WebApplicationContext context) {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+    }
+
+    @Test
+    void weatherIsPrivateVersionedAndRemovedWithTheLastNote(@Autowired JdbcTemplate jdbc) throws Exception {
+        var admin = user("writer").roles("ADMIN");
+        String path = ADMIN + "/weather";
+        String first = ADMIN + "/notes/" + "b".repeat(32);
+        String data = """
+                {"city":"Shenzhen","latitude":22.54,"longitude":114.06,"description":"Cloudy",
+                 "lowTemp":14,"highTemp":22.5,"weatherCode":3,"source":"forecast"}
+                """.strip();
+        mvc.perform(put(path).contentType(MediaType.APPLICATION_JSON).content(data)).andExpect(status().isUnauthorized());
+        mvc.perform(delete(path + "?version=abc").with(user("reader").roles("USER"))).andExpect(status().isForbidden());
+        mvc.perform(put(path).with(admin).contentType(MediaType.APPLICATION_JSON).content(data))
+                .andExpect(status().isNotFound());
+        mvc.perform(put(first).with(admin).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"note\",\"revision\":0,\"publish\":true,\"weather\":" + data + "}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.weather.city").value("Shenzhen"));
+        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$.weather").doesNotHaveJsonPath());
+        mvc.perform(get("/api/diary")).andExpect(jsonPath("$[0].weather").doesNotHaveJsonPath());
+        mvc.perform(put(path).with(admin).contentType(MediaType.APPLICATION_JSON).content(data))
+                .andExpect(status().isConflict());
+        mvc.perform(put(path).with(admin).contentType(MediaType.APPLICATION_JSON).content(data.replace("14,", "32,")))
+                .andExpect(status().isBadRequest());
+        String query = "SELECT version FROM diary_weather";
+        String version = jdbc.queryForObject(query, String.class);
+        String edit = data.replace("Cloudy", "Rain").replace("{", "{\"version\":\"" + version + "\",");
+        mvc.perform(put(path).with(admin).contentType(MediaType.APPLICATION_JSON).content(edit))
+                .andExpect(status().isOk());
+        mvc.perform(get(ADMIN).with(admin)).andExpect(jsonPath("$.weather.description").value("Rain"))
+                .andExpect(jsonPath("$.notes[0].revision").value(1));
+        mvc.perform(delete(path + "?version=" + version).with(admin)).andExpect(status().isConflict());
+        mvc.perform(delete(path + "?version=" + jdbc.queryForObject(query, String.class)).with(admin))
+                .andExpect(status().isNoContent());
+        mvc.perform(put(path).with(admin).contentType(MediaType.APPLICATION_JSON).content(data))
+                .andExpect(status().isOk());
+        mvc.perform(post(first + "/unpublish?revision=1").with(admin)).andExpect(status().isOk());
+        mvc.perform(delete(first + "?revision=2").with(admin)).andExpect(status().isNoContent());
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForList(query)).isEmpty();
     }
 
     @Test

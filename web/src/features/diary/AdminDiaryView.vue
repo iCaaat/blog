@@ -6,6 +6,7 @@ import 'element-plus/es/components/message/style/css'
 import 'element-plus/es/components/message-box/style/css'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, RouterLink, useRoute, useRouter } from 'vue-router'
 import DiaryBodyEditor from './DiaryBodyEditor.vue'
+import DiaryWeather from './DiaryWeather.vue'
 import { changePublication, deleteDraft, listDiaries, readDiary, saveDiary, saveNote, withdrawNote } from './diaryApi.js'
 import { diaryExcerpt } from './diaryMedia.js'
 
@@ -20,7 +21,9 @@ const body = ref('')
 const loading = ref(true)
 const pending = ref(false)
 const attachmentBusy = ref(false)
-const busy = computed(() => pending.value || attachmentBusy.value)
+const weatherBusy = ref(false)
+const queuedWeather = ref(null)
+const busy = computed(() => pending.value || attachmentBusy.value || weatherBusy.value)
 const failure = ref('')
 const feedback = ref('')
 const loadFailed = ref(false)
@@ -81,6 +84,7 @@ watch([date, reload], async ([day], _, onCleanup) => {
   loadFailed.value = false
   failure.value = feedback.value = ''
   saved.value = null
+  queuedWeather.value = null
   select(null)
   try {
     const list = await listDiaries(controller.signal)
@@ -159,8 +163,10 @@ async function submit(action) {
       entry = await withdrawNote(date.value, current.value)
     } else {
       const draft = { body: body.value, revision: current.value?.revision ?? 0, publish: action === 'publish' }
+      if (!saved.value && queuedWeather.value) draft.weather = queuedWeather.value
       if (dirtyTitle.value) Object.assign(draft, { title: title.value, titleRevision: saved.value?.revision ?? 0 })
       entry = await saveNote(date.value, selected.value, draft)
+      queuedWeather.value = null
     }
     updateDay(entry, selected.value)
     feedback.value = { save: '草稿已保存。', publish: '已发布，访客可以阅读。', withdraw: '已撤回为草稿。' }[action]
@@ -171,14 +177,15 @@ async function submit(action) {
   }
 }
 
-function canLeave() {
+function canLeave(changingDay = false) {
   if (busy.value) return false
-  return !dirty.value || window.confirm('还有未保存的文字，确定放弃修改并离开吗？')
+  const discard = dirty.value || (changingDay && queuedWeather.value)
+  return !discard || window.confirm('还有未保存的修改，确定放弃并离开吗？')
 }
-onBeforeRouteLeave(canLeave)
-onBeforeRouteUpdate(canLeave)
+onBeforeRouteLeave(() => canLeave(true))
+onBeforeRouteUpdate(() => canLeave(true))
 function beforeUnload(event) {
-  if (!dirty.value && !busy.value) return
+  if (!dirty.value && !busy.value && !queuedWeather.value) return
   event.preventDefault()
   event.returnValue = true
 }
@@ -202,6 +209,8 @@ onUnmounted(() => window.removeEventListener('beforeunload', beforeUnload))
           :value="date" :disabled="busy" @change="chooseDay" />
         <ElButton type="primary" :disabled="busy" @click="addNote"><Plus :size="16" />记一条</ElButton>
       </div>
+      <DiaryWeather :key="date" v-model:queued="queuedWeather" :date="date" :today="today"
+        :day="saved" :disabled="busy" @busy="weatherBusy = $event" @saved="saved.weather = $event" />
       <h2 v-if="saved?.title">{{ saved.title }}</h2>
       <form v-if="selected" class="composer" @submit.prevent="submit('save')">
         <div class="compose-heading">

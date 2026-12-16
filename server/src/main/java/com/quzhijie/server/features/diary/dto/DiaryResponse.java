@@ -5,7 +5,8 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
-public record DiaryResponse(LocalDate date, String title, String body, String status, int revision, List<Note> notes) {
+public record DiaryResponse(LocalDate date, String title, String body, String status, int revision,
+                            List<Note> notes, DiaryWeather weather) {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
 
     public record Note(String id, String time, String body, String status, int revision) {

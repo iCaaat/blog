@@ -2,6 +2,7 @@ package com.quzhijie.server.features.diary.controller;
 
 import com.quzhijie.server.features.diary.dto.DiaryDraft;
 import com.quzhijie.server.features.diary.dto.DiaryResponse;
+import com.quzhijie.server.features.diary.dto.DiaryWeather;
 import com.quzhijie.server.features.diary.dto.NoteDraft;
 import com.quzhijie.server.features.diary.service.DiaryService;
 import jakarta.validation.Valid;
@@ -32,6 +33,17 @@ public class AdminDiaryController {
     @PutMapping("/{date}")
     public DiaryResponse save(@PathVariable LocalDate date, @Valid @RequestBody DiaryDraft draft) {
         return diary.save(date, draft);
+    }
+
+    @PutMapping("/{date}/weather")
+    public DiaryWeather saveWeather(@PathVariable LocalDate date, @Valid @RequestBody DiaryWeather snapshot) {
+        return diary.saveWeather(date, snapshot);
+    }
+
+    @DeleteMapping("/{date}/weather")
+    public ResponseEntity<Void> clearWeather(@PathVariable LocalDate date, @RequestParam String version) {
+        diary.clearWeather(date, version);
+        return ResponseEntity.noContent().build();
     }
 
     @PutMapping("/{date}/notes/{id:[0-9a-f]{32}}")

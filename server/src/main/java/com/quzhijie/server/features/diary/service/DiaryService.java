@@ -3,11 +3,13 @@ package com.quzhijie.server.features.diary.service;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.quzhijie.server.features.diary.dto.DiaryDraft;
 import com.quzhijie.server.features.diary.dto.DiaryResponse;
+import com.quzhijie.server.features.diary.dto.DiaryWeather;
 import com.quzhijie.server.features.diary.dto.NoteDraft;
 import com.quzhijie.server.features.diary.entity.DiaryEntry;
 import com.quzhijie.server.features.diary.entity.DiaryNote;
 import com.quzhijie.server.features.diary.mapper.DiaryMapper;
 import com.quzhijie.server.features.diary.mapper.DiaryNoteMapper;
+import com.quzhijie.server.features.diary.mapper.DiaryWeatherMapper;
 import com.quzhijie.server.features.files.enums.FilePurpose;
 import com.quzhijie.server.features.files.service.StoredFileService;
 import lombok.RequiredArgsConstructor;
@@ -23,6 +25,7 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -34,6 +37,7 @@ public class DiaryService {
             "!\\[(?:[^\\[\\]\\\\\\r\\n]|\\\\[\\\\\\[\\]]){0,120}\\]\\(diary-(?:photo|sticker):([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\\)");
     private final DiaryMapper mapper;
     private final DiaryNoteMapper notes;
+    private final DiaryWeatherMapper weather;
     private final StoredFileService files;
 
     private Set<String> imageIds(String body) {
@@ -87,7 +91,33 @@ public class DiaryService {
         var entry = mapper.selectById(date);
         if (entry == null) throw missing();
         return new DiaryResponse(date, entry.getTitle(), entry.getBody(), entry.getStatus(), entry.getRevision(),
-                notesFor(date, false).stream().map(DiaryResponse.Note::from).toList());
+                notesFor(date, false).stream().map(DiaryResponse.Note::from).toList(), weather.find(date));
+    }
+
+    @Transactional
+    public DiaryWeather saveWeather(LocalDate date, DiaryWeather snapshot) {
+        if (mapper.lockDay(date) == null) throw missing();
+        writeWeather(date, snapshot);
+        return weather.find(date);
+    }
+
+    private void writeWeather(LocalDate date, DiaryWeather snapshot) {
+        if (snapshot.lowTemp().compareTo(snapshot.highTemp()) > 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "最低气温不能高于最高气温");
+        }
+        String version = UUID.randomUUID().toString().replace("-", "");
+        if (snapshot.version() == null) {
+            try {
+                weather.insert(date, snapshot, version);
+            } catch (DuplicateKeyException duplicate) {
+                throw conflict();
+            }
+        } else if (weather.update(date, snapshot, version) != 1) throw conflict();
+    }
+
+    @Transactional
+    public void clearWeather(LocalDate date, String version) {
+        if (mapper.lockDay(date) == null || weather.delete(date, version) != 1) throw conflict();
     }
 
     private void validateDate(LocalDate date) {
@@ -101,6 +131,10 @@ public class DiaryService {
         validateDate(date);
         // Serialize creation of the day and changes to its shared title.
         mapper.ensureDay(date);
+        if (draft.weather() != null) {
+            if (draft.weather().version() != null || draft.revision() != 0) throw conflict();
+            writeWeather(date, draft.weather());
+        }
         requireImages(draft.body());
         if (draft.title() != null) {
             if (draft.titleRevision() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);

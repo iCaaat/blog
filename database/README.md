@@ -52,7 +52,8 @@ SHOW DATABASES;
 | 12 | `tables/tool_resource_tags.sql` | 创建工具收藏标签表 |
 | 13 | `tables/diary_notes.sql` | 创建分时短记表，引用日记日期 |
 | 14 | `seed/02_diary_examples.sql` | 按需导入林间手记的五篇公开示例 |
-| 15 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
+| 15 | `tables/diary_weather.sql` | 创建每日天气快照表，引用日记日期 |
+| 16 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
 
 第 1、2 步由初始化账号执行。后续建表和校验使用 `blog`。为已有库增加文件功能时，按第 5、6 步依次执行。已有文件功能的数据库接入工具收藏时，直接执行第 7 步，需迁入前台示例时执行第 8 步。
 
@@ -114,6 +115,18 @@ GROUP BY d.entry_date, d.status ORDER BY d.entry_date DESC;
 已有日记库在部署新版后端前，以 `blog` 账号执行 [tables/diary_notes.sql](tables/diary_notes.sql)，再用 `SHOW CREATE TABLE blog.diary_notes;` 核对日期外键和索引。该脚本可重复执行。既有正文、图片引用、日期链接和发布状态都保留在原表。
 
 新日期在首次保存短记时创建，原表正文留空，标题选填。短记按首次保存的北京时间和 ID 排序，每条独立维护发布状态与版本号。当天有任一公开内容即可从目录进入。原日记仍为草稿时，其正文和标题仅管理员可见。访客只能访问当天公开内容引用的照片和表情包。
+
+## diary_weather 表
+
+已有库请在部署新版后端前，使用 `blog` 账号执行 [tables/diary_weather.sql](tables/diary_weather.sql)。依赖 `diary_entries`，可重复执行，原有日记无需回填。
+
+```sh
+mysql --default-character-set=utf8mb4 -u blog -p blog < database/tables/diary_weather.sql
+```
+
+管理页按日记日期保存一份天气，同一天的多条短记共用。新日期选择「随日记保存」会和首条短记一起写入。已有日记可单独保存、调整或移除天气，不改变正文版本与公开状态。删除最后一条记录时，外键会一并清理天气。公开接口不返回城市、坐标或天气。
+
+管理页默认深圳，选中的城市保存在当前浏览器。没有快照时，浏览器向 [Open-Meteo](https://open-meteo.com/) 发送城市搜索词，或城市中心坐标、日期和天气字段。日期按所选城市的当地时间查询，较早的日期使用历史接口。当日气温范围和天气概况可保存，当前温度、湿度、风速仅供参考。请遵守 [Open-Meteo 免费服务条款](https://open-meteo.com/en/terms)，用于非商业用途并保留署名。
 
 ## posts 表
 
