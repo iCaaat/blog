@@ -49,6 +49,12 @@ const router = createRouter({
           meta: { title: '写日记' },
         },
         {
+          path: 'diary-passcodes',
+          name: 'admin-diary-passcodes',
+          component: () => import('../features/diary/AdminDiaryPasscodes.vue'),
+          meta: { title: '日记口令' },
+        },
+        {
           path: 'editor/:id?',
           name: 'admin-editor',
           component: () => import('../features/admin/AdminEditorView.vue'),

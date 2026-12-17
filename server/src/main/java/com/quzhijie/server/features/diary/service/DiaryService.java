@@ -80,11 +80,12 @@ public class DiaryService {
         boolean legacyPublished = entry.getStatus().equals("published");
         if (!legacyPublished && visible.isEmpty()) throw missing();
         String title = legacyPublished || entry.getBody().isEmpty() ? entry.getTitle() : "";
+        var snapshot = weather.find(date);
         return new DiaryResponse.Published(date, title, legacyPublished ? entry.getBody() : "", visible,
-                weatherEffect(weather.find(date)));
+                weatherEffect(snapshot), DiaryResponse.ReadingWeather.from(snapshot));
     }
 
-    // Only a fixed visual category may leave the admin weather snapshot.
+    // The visual effect uses a fixed category, independent of the displayed description.
     private static String weatherEffect(DiaryWeather snapshot) {
         if (snapshot == null) return null;
         if (snapshot.weatherCode() != null) {

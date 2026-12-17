@@ -1,11 +1,11 @@
 <script setup>
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, CloudOff, CloudSun, Feather, List, Moon, NotebookPen, Sun, TreePine } from '@lucide/vue'
+import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, CloudOff, CloudSun, Feather, List, LockKeyhole, Moon, NotebookPen, Sun, TreePine } from '@lucide/vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { appearance } from '../../composables/useAppearance'
 import DiaryEntry from './DiaryEntry.vue'
 import DiaryWeatherEffect from './DiaryWeatherEffect.vue'
-import { listPublished, readPublished } from './diaryApi.js'
+import { listPublished, readPublished, unlockDiary } from './diaryApi.js'
 import { diaryMonths, readingEntry } from './diaryReader.js'
 
 const route = useRoute()
@@ -19,6 +19,10 @@ const detail = ref(null)
 const loading = ref(true)
 const listError = ref(false)
 const readError = ref('')
+const locked = ref(false)
+const passcode = ref('')
+const unlocking = ref(false)
+const unlockError = ref('')
 const reload = ref(0)
 const open = ref(false)
 const night = ref(appearance.colorMode === 'dark')
@@ -52,6 +56,30 @@ watch(detail, async (entry, _, onCleanup) => {
 const pageLink = entry => ({ name: 'diary', query: { date: entry.date } })
 const number = n => String(n).padStart(2, '0')
 
+function lockDiary() {
+  locked.value = true
+  entries.value = []
+  detail.value = null
+  open.value = false
+}
+
+async function unlock() {
+  if (unlocking.value || !passcode.value.trim()) return
+  unlocking.value = true
+  unlockError.value = ''
+  try {
+    await unlockDiary(passcode.value)
+    passcode.value = ''
+    locked.value = false
+    reload.value++
+  } catch (error) {
+    unlockError.value = error.status === 401 ? '口令不正确，请重新输入。'
+      : error.status === 429 ? '尝试次数过多，请稍后再试。' : '验证失败，请稍后重试。'
+  } finally {
+    unlocking.value = false
+  }
+}
+
 watch(() => route.query.date, () => { open.value = false })
 
 watch(reload, async (_, __, onCleanup) => {
@@ -61,11 +89,15 @@ watch(reload, async (_, __, onCleanup) => {
   listError.value = false
   try {
     const rows = await listPublished(controller.signal)
-    if (!controller.signal.aborted) entries.value = rows
-  } catch {
+    if (!controller.signal.aborted) {
+      locked.value = false
+      entries.value = rows
+    }
+  } catch (error) {
     if (!controller.signal.aborted) {
       entries.value = []
-      listError.value = true
+      if (error.status === 401) lockDiary()
+      else listError.value = true
     }
   } finally {
     if (!controller.signal.aborted) loading.value = false
@@ -82,7 +114,10 @@ watch([current, loading], async ([entry, pending], _, onCleanup) => {
     const row = await readPublished(entry.date, controller.signal)
     if (!controller.signal.aborted) detail.value = readingEntry(row)
   } catch (error) {
-    if (!controller.signal.aborted) readError.value = error.status === 404 ? '这篇日记已不再公开。' : '日记正文加载失败。'
+    if (!controller.signal.aborted) {
+      if (error.status === 401) lockDiary()
+      else readError.value = error.status === 404 ? '这篇日记已不再公开。' : '日记正文加载失败。'
+    }
   }
 }, { immediate: true })
 </script>
@@ -136,7 +171,19 @@ watch([current, loading], async ([entry, pending], _, onCleanup) => {
     <div class="paper">
       <div ref="sheet" class="sheet">
         <span class="ribbon" aria-hidden="true"><TreePine :size="22" :stroke-width="1.5" /></span>
-        <p v-if="loading" class="notice" role="status">正在翻开手记…</p>
+        <section v-if="locked" class="unlock-panel" aria-labelledby="unlock-title">
+          <span class="lock-icon"><LockKeyhole :size="26" :stroke-width="1.5" /></span>
+          <h2 id="unlock-title">林间手记 · 私人阅读</h2>
+          <p>请输入阅读口令。验证成功后，此浏览器可阅读 3 天。</p>
+          <form @submit.prevent="unlock">
+            <label for="diary-passcode">阅读口令</label>
+            <input id="diary-passcode" v-model="passcode" type="password" maxlength="72"
+              autocomplete="off" required placeholder="输入口令" />
+            <p v-if="unlockError" class="unlock-error" role="alert">{{ unlockError }}</p>
+            <button type="submit" :disabled="unlocking || !passcode.trim()">{{ unlocking ? '正在验证…' : '翻开手记' }}</button>
+          </form>
+        </section>
+        <p v-else-if="loading" class="notice" role="status">正在翻开手记…</p>
         <p v-else-if="listError" class="notice" role="alert">暂时无法加载日记。<button @click="reload++">重试</button></p>
         <template v-else-if="current">
           <p v-if="route.query.date && index < 0" class="notice" role="status">这一天没有日记，已为你翻到最新一篇。</p>
@@ -308,6 +355,16 @@ watch([current, loading], async ([entry, pending], _, onCleanup) => {
   clip-path: polygon(0 0,100% 0,100% 100%,50% 86%,0 100%);
 }
 .notice { margin: 45px 0 24px; color: var(--rust); }
+.unlock-panel { width: min(100%, 390px); margin: auto; padding: 36px 4px 56px; }
+.lock-icon { display: grid; place-items: center; width: 52px; height: 52px; color: var(--rust); border: 1px solid var(--rule); border-radius: 50%; }
+.unlock-panel h2 { margin-block: 18px 8px; font: 700 clamp(25px, 3vw, 37px)/1.35 var(--script); }
+.unlock-panel > p { color: var(--subtle); font-size: 14px; line-height: 1.7; }
+.unlock-panel form { display: grid; gap: 12px; margin-top: 28px; }
+.unlock-panel label { font-size: 14px; font-weight: 600; }
+.unlock-panel input { min-width: 0; border: 1px solid var(--subtle); border-radius: 5px; padding: 12px; background: transparent; font-size: 16px; }
+.unlock-panel button { background: var(--ink); color: var(--page); border: 0; border-radius: 5px; min-height: 46px; cursor: pointer; }
+.unlock-panel button:disabled { opacity: .5; cursor: default; }
+.unlock-error { color: var(--rust); font-size: 14px; }
 .pager {
   display: grid;
   grid-template-columns: 1fr auto 1fr;

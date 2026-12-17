@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import { Cloud, CloudFog, CloudRain, CloudSnow, MapPin, Sun } from '@lucide/vue'
 import DiaryBody from './DiaryBody.vue'
 import { apiUrl } from '../../api/http.js'
 import { RouterLink } from 'vue-router'
@@ -11,17 +12,29 @@ const imageUrl = id => apiUrl(`/diary/${props.entry.date}/images/${id}`)
 const weekday = computed(() => new Date(props.entry.date).toLocaleDateString('zh-CN', {
   weekday: 'long', timeZone: 'UTC',
 }))
+const weatherIcons = { sun: Sun, cloud: Cloud, rain: CloudRain, snow: CloudSnow, fog: CloudFog }
+const weatherIcon = computed(() => weatherIcons[props.entry.weatherEffect] || Cloud)
 </script>
 
 <template>
   <article :id="`diary-${entry.date}`" aria-labelledby="diary-title">
-    <RouterLink class="date-link" :to="{ name: 'diary', query: { date: entry.date } }" :aria-label="`${entry.date} 日记链接`">
-      <time :datetime="entry.date">
-        <span class="day">{{ entry.date.slice(-2) }}</span>
-        <span>{{ entry.date.slice(0, 4) }} 年 {{ Number(entry.date.slice(5, 7)) }} 月</span>
-        <span>{{ weekday }}</span>
-      </time>
-    </RouterLink>
+    <header class="entry-meta">
+      <RouterLink class="date-link" :to="{ name: 'diary', query: { date: entry.date } }" :aria-label="`${entry.date} 日记链接`">
+        <time :datetime="entry.date">
+          <span class="day">{{ entry.date.slice(-2) }}</span>
+          <span>{{ entry.date.slice(0, 4) }} 年 {{ Number(entry.date.slice(5, 7)) }} 月</span>
+          <span>{{ weekday }}</span>
+        </time>
+      </RouterLink>
+      <div v-if="entry.weather" class="entry-weather" aria-label="当日天气">
+        <span class="weather-city"><MapPin :size="15" aria-hidden="true" />{{ entry.weather.city }}</span>
+        <span class="weather-conditions">
+          <component :is="weatherIcon" :size="18" aria-hidden="true" />
+          <span>{{ entry.weather.description }}</span>
+          <span class="weather-temperature">{{ entry.weather.lowTemp }}～{{ entry.weather.highTemp }}°C</span>
+        </span>
+      </div>
+    </header>
     <h2 id="diary-title">{{ entry.title || '当日手记' }}</h2>
     <div v-if="entry.paragraphs?.length" class="legacy-body">
       <DiaryBody :paragraphs="entry.paragraphs" :resolve="imageUrl" />
@@ -43,6 +56,11 @@ article {
   overflow-wrap: anywhere;
 }
 .date-link { display: block; width: fit-content; }
+.entry-meta { display: flex; align-items: center; gap: 14px 25px; flex-wrap: wrap; padding-right: 42px; }
+.entry-weather { min-width: 0; color: var(--subtle); display: grid; gap: 5px; font-size: 14px; line-height: 1.5; }
+.weather-city, .weather-conditions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.weather-city svg, .weather-conditions svg { flex: none; color: var(--rust); }
+.weather-temperature { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .date-link:hover time { color: var(--rust); }
 .date-link time {
   display: grid;
@@ -82,6 +100,8 @@ h2 {
   h2 { margin-block: 20px 14px; }
 }
 @media (max-width: 820px) {
+  .entry-meta { gap: 12px 16px; padding-right: 30px; }
+  .entry-weather { font-size: 12px; }
   .date-link time { font-size: 13px; gap: 1px 13px; }
   .notes { gap: 20px; }
   .notes li { grid-template-columns: minmax(0, 1fr); gap: 4px; }

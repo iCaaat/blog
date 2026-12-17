@@ -2,6 +2,7 @@ package com.quzhijie.server.features.diary.dto;
 
 import com.quzhijie.server.features.diary.entity.DiaryNote;
 import java.time.LocalDate;
+import java.math.BigDecimal;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
@@ -23,6 +24,12 @@ public record DiaryResponse(LocalDate date, String title, String body, String st
 
     public record Summary(LocalDate date, String title, String status) {}
     public record PublicSummary(LocalDate date, String title) {}
+    public record ReadingWeather(String city, String description, BigDecimal lowTemp, BigDecimal highTemp) {
+        public static ReadingWeather from(DiaryWeather snapshot) {
+            return snapshot == null ? null : new ReadingWeather(snapshot.city(), snapshot.description(),
+                    snapshot.lowTemp(), snapshot.highTemp());
+        }
+    }
     public record Published(LocalDate date, String title, String body, List<PublicNote> notes,
-                            String weatherEffect) {}
+                            String weatherEffect, ReadingWeather weather) {}
 }

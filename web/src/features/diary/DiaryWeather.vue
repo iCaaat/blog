@@ -210,7 +210,7 @@ async function remove() {
     </div>
     <div class="foot">
       <span v-if="issue && snapshot" role="alert">{{ issue }}</span>
-      <span v-else-if="stored">已保存 · 仅自己可见</span>
+      <span v-else-if="stored">已保存 · 阅读页可见</span>
       <span v-else-if="queued">将在保存第一条短记时记录</span>
       <span v-else-if="current">当前 {{ describeCode(current.weather_code) }} {{ current.temperature_2m }}°C · 湿度 {{ current.relative_humidity_2m }}% · 风速 {{ current.wind_speed_10m }} km/h</span>
       <span v-else-if="preview">{{ date < today ? '当日天气' : '当日预报' }} · 未保存</span>
@@ -228,7 +228,7 @@ async function remove() {
           <ElButton :loading="fetching" :disabled="writing" @click="query">重新查询</ElButton>
         </div>
         <p v-if="issue || searchIssue" role="alert">{{ searchIssue || issue }}</p>
-        <p v-else>{{ date }} · 记录全天气温，城市仅自己可见。</p>
+        <p v-else>{{ date }} · 阅读页将显示城市、天气描述和气温。</p>
         <label>天气描述
           <ElInput v-model="form.description" maxlength="32" placeholder="例如，午后有雨" :disabled="writing || fetching" />
         </label>

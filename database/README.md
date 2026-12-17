@@ -53,7 +53,8 @@ SHOW DATABASES;
 | 13 | `tables/diary_notes.sql` | 创建分时短记表，引用日记日期 |
 | 14 | `seed/02_diary_examples.sql` | 按需导入林间手记的五篇公开示例 |
 | 15 | `tables/diary_weather.sql` | 创建每日天气快照表，引用日记日期 |
-| 16 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
+| 16 | `tables/diary_passcodes.sql` | 创建日记阅读口令表 |
+| 17 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
 
 第 1、2 步由初始化账号执行。后续建表和校验使用 `blog`。为已有库增加文件功能时，按第 5、6 步依次执行。已有文件功能的数据库接入工具收藏时，直接执行第 7 步，需迁入前台示例时执行第 8 步。
 
@@ -124,9 +125,19 @@ GROUP BY d.entry_date, d.status ORDER BY d.entry_date DESC;
 mysql --default-character-set=utf8mb4 -u blog -p blog < database/tables/diary_weather.sql
 ```
 
-管理页按日记日期保存一份天气，同一天的多条短记共用。新日期选择「随日记保存」会和首条短记一起写入。已有日记可单独保存、调整或移除天气，不改变正文版本与公开状态。删除最后一条记录时，外键会一并清理天气。公开日记详情只通过 `weatherEffect` 提供晴光、云影、雾、雨或雪的特效类型，未记录或无法识别时不显示特效。城市、坐标、气温和天气描述仅管理员可见。
+管理页按日记日期保存一份天气，同一天的多条短记共用。新日期选择「随日记保存」会和首条短记一起写入。已有日记可单独保存、调整或移除天气，不改变正文版本与公开状态。删除最后一条记录时，外键会一并清理天气。通过口令验证的日记读者可获取 `weatherEffect` 和城市、天气描述、最低与最高气温。经纬度和天气版本仍仅在管理员接口返回。
 
 管理页默认深圳，选中的城市保存在当前浏览器。没有快照时，浏览器向 [Open-Meteo](https://open-meteo.com/) 发送城市搜索词，或城市中心坐标、日期和天气字段。日期按所选城市的当地时间查询，较早的日期使用历史接口。当日气温范围和天气概况可保存，当前温度、湿度、风速仅供参考。请遵守 [Open-Meteo 免费服务条款](https://open-meteo.com/en/terms)，用于非商业用途并保留署名。
+
+## diary_passcodes 表
+
+已有库在部署新版后端之前，使用 `blog` 账号执行 [tables/diary_passcodes.sql](tables/diary_passcodes.sql)。
+
+```sh
+mysql --default-character-set=utf8mb4 -u blog -p blog < database/tables/diary_passcodes.sql
+```
+
+管理员从「日记口令」新增带备注的阅读口令，数据库保存 BCrypt 哈希。没有口令时访客无法阅读。通过验证后，浏览器收到 3 天有效的 HttpOnly Cookie，后端校验签名、到期时间和对应口令是否仍存在。删除口令会撤销该口令已有的阅读授权。管理员日记接口继续独立校验管理员身份；访客只能读取已发布日记及其正文引用的图片。
 
 ## posts 表
 

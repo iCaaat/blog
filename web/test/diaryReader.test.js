@@ -12,6 +12,12 @@ test('only supported public weather effects reach the reader', () => {
   }
 })
 
+test('reader retains the saved location and temperatures and supports days without weather', () => {
+  const weather = { city: '深圳', description: '小雨', lowTemp: 14, highTemp: 22.5 }
+  assert.deepEqual(readingEntry({ body: '', weather, weatherEffect: 'rain' }).weather, weather)
+  assert.equal(readingEntry({ body: '' }).weather, null)
+})
+
 test('only published days appear in the monthly index', () => {
   const entries = [{ date: '2026-12-11' }, { date: '2026-12-08' }, { date: '2026-11-30' }]
   const months = diaryMonths(entries)

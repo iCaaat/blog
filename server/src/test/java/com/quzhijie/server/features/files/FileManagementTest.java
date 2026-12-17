@@ -338,6 +338,12 @@ class FileManagementTest {
                     status VARCHAR(12), revision INT)
                 """);
         var admin = user("writer").roles("ADMIN");
+        mvc.perform(post("/api/admin/diary-passcodes").with(admin).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"label\":\"Image test\",\"passcode\":\"image-fixture-123\"}"))
+                .andExpect(status().isNoContent());
+        var reader = mvc.perform(post("/api/diary/unlock").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"passcode\":\"image-fixture-123\"}"))
+                .andExpect(status().isNoContent()).andReturn().getResponse().getCookie("blog_diary_access");
         String date = "2035-04-16";
         String diary = "/api/admin/diary/" + date;
         var out = new ByteArrayOutputStream();
@@ -351,18 +357,20 @@ class FileManagementTest {
                 """.formatted(image);
         mvc.perform(put(diary).with(admin).contentType(MediaType.APPLICATION_JSON).content(draft))
                 .andExpect(status().isOk());
-        mvc.perform(get(path)).andExpect(status().isNotFound());
+        mvc.perform(get(path).cookie(reader)).andExpect(status().isNotFound());
         mvc.perform(post(diary + "/publish?revision=1").with(admin)).andExpect(status().isOk());
-        mvc.perform(get(path)).andExpect(status().isOk()).andExpect(content().bytes(out.toByteArray()))
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(head(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).cookie(reader)).andExpect(status().isOk()).andExpect(content().bytes(out.toByteArray()))
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")));
-        mvc.perform(head(path)).andExpect(status().isOk());
+        mvc.perform(head(path).cookie(reader)).andExpect(status().isOk());
         mvc.perform(get("/api/files/" + image + "/preview")).andExpect(status().isNotFound());
         mvc.perform(patch(FILES + "/" + image + "/visibility").with(admin)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"visibility\":\"PUBLIC\"}"))
                 .andExpect(status().isConflict());
-        mvc.perform(get("/api/diary/" + date + "/images/" + UUID.randomUUID())).andExpect(status().isNotFound());
+        mvc.perform(get("/api/diary/" + date + "/images/" + UUID.randomUUID()).cookie(reader)).andExpect(status().isNotFound());
         mvc.perform(post(diary + "/unpublish?revision=2").with(admin)).andExpect(status().isOk());
-        mvc.perform(get(path)).andExpect(status().isNotFound());
+        mvc.perform(get(path).cookie(reader)).andExpect(status().isNotFound());
         mvc.perform(put(diary).with(admin).contentType(MediaType.APPLICATION_JSON)
                         .content(draft.replace(image, UUID.randomUUID().toString()).replace(":0", ":3")))
                 .andExpect(status().isUnprocessableContent());
@@ -370,23 +378,23 @@ class FileManagementTest {
                         .content(draft.replace(":0", ":3").replace("![](diary-sticker:", "removed (")))
                 .andExpect(status().isOk());
         mvc.perform(post(diary + "/publish?revision=4").with(admin)).andExpect(status().isOk());
-        mvc.perform(get(path)).andExpect(status().isNotFound());
+        mvc.perform(get(path).cookie(reader)).andExpect(status().isNotFound());
         String note = diary + "/notes/" + "f".repeat(32);
         String shortDraft = """
                 {"body":"![](diary-photo:%s)","revision":0,"publish":false}
                 """.formatted(image);
         mvc.perform(put(note).with(admin).contentType(MediaType.APPLICATION_JSON).content(shortDraft))
                 .andExpect(status().isOk());
-        mvc.perform(get(path)).andExpect(status().isNotFound());
+        mvc.perform(get(path).cookie(reader)).andExpect(status().isNotFound());
         mvc.perform(put(note).with(admin).contentType(MediaType.APPLICATION_JSON)
                         .content(shortDraft.replace(":0", ":1").replace("false", "true")))
                 .andExpect(status().isOk());
-        mvc.perform(get(path)).andExpect(status().isOk()).andExpect(content().bytes(out.toByteArray()));
+        mvc.perform(get(path).cookie(reader)).andExpect(status().isOk()).andExpect(content().bytes(out.toByteArray()));
         mvc.perform(post(note + "/unpublish?revision=2").with(admin)).andExpect(status().isOk());
-        mvc.perform(head(path)).andExpect(status().isNotFound());
+        mvc.perform(head(path).cookie(reader)).andExpect(status().isNotFound());
         mvc.perform(delete(note + "?revision=3").with(admin)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.notes").isEmpty()).andExpect(jsonPath("$.status").value("published"));
-        mvc.perform(get(path)).andExpect(status().isNotFound());
+        mvc.perform(get(path).cookie(reader)).andExpect(status().isNotFound());
         mvc.perform(get(FILES + "/" + image + "/preview").with(admin))
                 .andExpect(status().isOk()).andExpect(content().bytes(out.toByteArray()));
     }

@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.UUID;
 
 public class JwtTokenService {
+    public static final Duration DIARY_EXPIRATION = Duration.ofDays(3);
     private static final String ISSUER = "blog";
     private static final MacAlgorithm ALGORITHM = MacAlgorithm.HS256;
     private static final OAuth2Error INVALID_TOKEN = new OAuth2Error("invalid_token", "令牌无效", null);
@@ -67,6 +68,14 @@ public class JwtTokenService {
 
     public Jwt decodeRefreshToken(String value) {
         return decode(value, "REFRESH");
+    }
+
+    public Jwt decodeDiaryToken(String value) {
+        return decode(value, "DIARY");
+    }
+
+    public Jwt createDiaryToken(String passcodeId) {
+        return create(passcodeId, null, 0, "DIARY", DIARY_EXPIRATION);
     }
 
     public Jwt createAccessToken(String username, String role, int version) {

@@ -14,8 +14,9 @@ function paragraphs(body) {
 
 const effects = ['sun', 'cloud', 'fog', 'rain', 'snow']
 
-export function readingEntry({ date, title, body, notes = [], weatherEffect }) {
+export function readingEntry({ date, title, body, notes = [], weatherEffect, weather }) {
   return { date, title, paragraphs: paragraphs(body),
     weatherEffect: effects.includes(weatherEffect) ? weatherEffect : null,
+    weather: weather ?? null,
     notes: notes.map(note => ({ time: note.time, paragraphs: paragraphs(note.body) })) }
 }

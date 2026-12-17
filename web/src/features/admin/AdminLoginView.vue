@@ -1,7 +1,6 @@
 <script setup>
 import { ArrowLeft, BookOpen, LockKeyhole, UserRound } from '@lucide/vue'
-import { ElButton, ElCheckbox, ElInput } from 'element-plus'
-import 'element-plus/es/components/checkbox/style/css'
+import { ElButton, ElInput } from 'element-plus'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { ref } from 'vue'
 import { adminSession } from './adminSession'
@@ -55,7 +54,10 @@ async function login() {
                 <template #prefix><LockKeyhole :size="16" aria-hidden="true" /></template>
               </ElInput>
             </label>
-            <ElCheckbox v-model="remember" :disabled="loading">记住登录</ElCheckbox>
+            <label class="remember-login">
+              <input v-model="remember" type="checkbox" :disabled="loading" />
+              <span>记住登录</span>
+            </label>
             <div class="login-feedback" aria-live="polite">
               <p v-if="errorMessage" role="alert">{{ errorMessage }}</p>
             </div>
@@ -97,7 +99,28 @@ async function login() {
 .login-details h1 { font-size: clamp(25px, 3.8vw, 39px); }
 .login-note { margin-top: 5px; font-size: 14px; color: var(--color-muted); }
 .login-fields { display: grid; gap: 13px; margin-top: 21px; }
-.login-fields label:not(.el-checkbox) { display: grid; gap: 5px; font-size: 14px; font-weight: 700; }
+.login-fields label:not(.remember-login) { display: grid; gap: 5px; font-size: 14px; font-weight: 700; }
+.remember-login {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  width: fit-content;
+  padding-right: 16px;
+  cursor: pointer;
+  font-size: 14px;
+  touch-action: manipulation;
+  user-select: none;
+}
+.remember-login input {
+  appearance: auto;
+  accent-color: var(--color-accent);
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  cursor: pointer;
+}
+.remember-login input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
 .login-fields :deep(.el-input__wrapper) { min-height: 38px; }
 .login-feedback {
   block-size: 2.8em;

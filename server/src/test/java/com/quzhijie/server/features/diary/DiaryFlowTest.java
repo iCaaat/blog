@@ -1,5 +1,8 @@
 package com.quzhijie.server.features.diary;
 
+import com.quzhijie.server.features.diary.service.DiaryAccessService;
+import com.quzhijie.server.security.JwtTokenService;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -32,14 +35,22 @@ class DiaryFlowTest {
             {"title":"First","body":"private text","revision":0}
             """;
     private MockMvc mvc;
+    private Cookie reader;
+    private static final String CODES = "/api/admin/diary-passcodes";
+    private static final String UNLOCK = "/api/diary/unlock";
+    private static final String FIXTURE_ID = "11111111-1111-1111-1111-111111111111";
 
     @BeforeEach
-    void setup(@Autowired WebApplicationContext context) {
+    void setup(@Autowired WebApplicationContext context, @Autowired JdbcTemplate jdbc,
+               @Autowired JwtTokenService tokens) {
+        jdbc.update("INSERT INTO diary_passcodes (id,label,passcode_hash) VALUES (?,?,?)",
+                FIXTURE_ID, "fixture", "$2a$10$" + "a".repeat(53));
+        reader = new Cookie(DiaryAccessService.COOKIE, tokens.createDiaryToken(FIXTURE_ID).getTokenValue());
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
     }
 
     @Test
-    void weatherIsPrivateVersionedAndRemovedWithTheLastNote(@Autowired JdbcTemplate jdbc) throws Exception {
+    void weatherIsSharedWithReadersVersionedAndRemovedWithTheLastNote(@Autowired JdbcTemplate jdbc) throws Exception {
         var admin = user("writer").roles("ADMIN");
         String path = ADMIN + "/weather";
         String first = ADMIN + "/notes/" + "b".repeat(32);
@@ -54,10 +65,15 @@ class DiaryFlowTest {
         mvc.perform(put(first).with(admin).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"body\":\"note\",\"revision\":0,\"publish\":true,\"weather\":" + data + "}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.weather.city").value("Shenzhen"));
-        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$.weather").doesNotHaveJsonPath())
-                .andExpect(jsonPath("$.weatherEffect").value("cloud"))
-                .andExpect(jsonPath("$.*").value(org.hamcrest.Matchers.hasSize(5)));
-        mvc.perform(get("/api/diary")).andExpect(jsonPath("$[0].weather").doesNotHaveJsonPath())
+        mvc.perform(get(PUBLIC).cookie(reader)).andExpect(jsonPath("$.weather.city").value("Shenzhen"))
+                .andExpect(jsonPath("$.weather.description").value("Cloudy"))
+                .andExpect(jsonPath("$.weather.lowTemp").value(14))
+                .andExpect(jsonPath("$.weather.highTemp").value(22.5))
+                .andExpect(jsonPath("$.weather.latitude").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.weather.longitude").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.weather.version").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.weatherEffect").value("cloud"));
+        mvc.perform(get("/api/diary").cookie(reader)).andExpect(jsonPath("$[0].weather").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$[0].weatherEffect").doesNotHaveJsonPath());
         mvc.perform(put(path).with(admin).contentType(MediaType.APPLICATION_JSON).content(data))
                 .andExpect(status().isConflict());
@@ -73,11 +89,11 @@ class DiaryFlowTest {
         mvc.perform(delete(path + "?version=" + version).with(admin)).andExpect(status().isConflict());
         mvc.perform(delete(path + "?version=" + jdbc.queryForObject(query, String.class)).with(admin))
                 .andExpect(status().isNoContent());
-        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$.weatherEffect").doesNotExist());
+        mvc.perform(get(PUBLIC).cookie(reader)).andExpect(jsonPath("$.weatherEffect").doesNotExist());
         mvc.perform(put(path).with(admin).contentType(MediaType.APPLICATION_JSON).content(data))
                 .andExpect(status().isOk());
         mvc.perform(post(first + "/unpublish?revision=1").with(admin)).andExpect(status().isOk());
-        mvc.perform(get(PUBLIC)).andExpect(status().isNotFound());
+        mvc.perform(get(PUBLIC).cookie(reader)).andExpect(status().isNotFound());
         mvc.perform(delete(first + "?revision=2").with(admin)).andExpect(status().isNoContent());
         org.assertj.core.api.Assertions.assertThat(jdbc.queryForList(query)).isEmpty();
     }
@@ -90,7 +106,65 @@ class DiaryFlowTest {
         jdbc.update("""
                 INSERT INTO diary_weather VALUES ('2026-12-14','Private',22,114,?,?,1,2,'manual','1')
                 """, text, code);
-        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$.weatherEffect").value(effect));
+        mvc.perform(get(PUBLIC).cookie(reader)).andExpect(jsonPath("$.weatherEffect").value(effect));
+    }
+
+    @Test
+    void diaryAccessRequiresValidCookieAndRevokesPerPasscode(@Autowired JdbcTemplate jdbc,
+                                                          @Autowired JwtTokenService tokens) throws Exception {
+        jdbc.update("DELETE FROM diary_passcodes");
+        jdbc.update("INSERT INTO diary_entries VALUES ('2026-12-14','Day','Body','published',1)");
+        var admin = user("writer").roles("ADMIN");
+        String first = """
+                {"label":"Family","passcode":"test-123456"}
+                """;
+        String second = """
+                {"label":"Friend","passcode":"test-789012"}
+                """;
+
+        mvc.perform(get("/api/diary")).andExpect(status().isUnauthorized());
+        mvc.perform(get(PUBLIC)).andExpect(status().isUnauthorized());
+        mvc.perform(head(PUBLIC + "/images/" + java.util.UUID.randomUUID())).andExpect(status().isUnauthorized());
+        mvc.perform(post(UNLOCK).contentType(MediaType.APPLICATION_JSON).content("{\"passcode\":\"test-123456\"}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get(CODES)).andExpect(status().isUnauthorized());
+        mvc.perform(post(CODES).with(user("reader").roles("USER")).contentType(MediaType.APPLICATION_JSON).content(first))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(CODES).with(admin).contentType(MediaType.APPLICATION_JSON).content(first))
+                .andExpect(status().isNoContent());
+        mvc.perform(post(CODES).with(admin).contentType(MediaType.APPLICATION_JSON).content(first))
+                .andExpect(status().isConflict());
+        mvc.perform(post(CODES).with(admin).contentType(MediaType.APPLICATION_JSON).content(second))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(CODES).with(admin)).andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].hash").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$[0].passcode").doesNotHaveJsonPath());
+
+        Cookie family = unlock("test-123456");
+        Cookie friend = unlock("test-789012");
+        var jwt = tokens.decodeDiaryToken(family.getValue());
+        org.assertj.core.api.Assertions.assertThat(java.time.Duration.between(jwt.getIssuedAt(), jwt.getExpiresAt()))
+                .isEqualTo(java.time.Duration.ofDays(3));
+        mvc.perform(get(PUBLIC).cookie(family)).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")));
+        mvc.perform(get("/api/diary").cookie(friend)).andExpect(status().isOk());
+        mvc.perform(get(PUBLIC).cookie(new Cookie(DiaryAccessService.COOKIE, "invalid"))).andExpect(status().isUnauthorized());
+        mvc.perform(get(CODES).header("Authorization", "Bearer " + family.getValue())).andExpect(status().isUnauthorized());
+
+        mvc.perform(delete(CODES + "/" + jwt.getSubject()).with(admin)).andExpect(status().isNoContent());
+        mvc.perform(get(PUBLIC).cookie(family)).andExpect(status().isUnauthorized());
+        mvc.perform(get(PUBLIC).cookie(friend)).andExpect(status().isOk());
+    }
+
+    private Cookie unlock(String passcode) throws Exception {
+        var response = mvc.perform(post(UNLOCK).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"passcode\":\"" + passcode + "\"}"))
+                .andExpect(status().isNoContent())
+                .andExpect(header().string("Set-Cookie", org.hamcrest.Matchers.containsString("Max-Age=259200")))
+                .andExpect(header().string("Set-Cookie", org.hamcrest.Matchers.containsString("HttpOnly")))
+                .andExpect(header().string("Set-Cookie", org.hamcrest.Matchers.containsString("SameSite=Strict")))
+                .andReturn().getResponse();
+        return response.getCookie(DiaryAccessService.COOKIE);
     }
 
     @Test
@@ -127,7 +201,7 @@ class DiaryFlowTest {
                 .andExpect(jsonPath("$.body").value("")).andExpect(jsonPath("$.title").value(""))
                 .andExpect(jsonPath("$.revision").value(4));
         mvc.perform(delete(legacy + "?revision=4").with(admin)).andExpect(status().isConflict());
-        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$.title").value(""))
+        mvc.perform(get(PUBLIC).cookie(reader)).andExpect(jsonPath("$.title").value(""))
                 .andExpect(jsonPath("$.notes[0].body").value("public note"));
         mvc.perform(get("/api/admin/diary").with(admin)).andExpect(jsonPath("$[0].status").value("published"));
     }
@@ -153,7 +227,7 @@ class DiaryFlowTest {
         mvc.perform(delete(first + "?revision=2").with(admin)).andExpect(status().isNoContent());
         mvc.perform(get(ADMIN).with(admin)).andExpect(status().isNotFound());
         mvc.perform(get("/api/admin/diary").with(admin)).andExpect(content().json("[]"));
-        mvc.perform(get(PUBLIC)).andExpect(status().isNotFound());
+        mvc.perform(get(PUBLIC).cookie(reader)).andExpect(status().isNotFound());
         mvc.perform(put(ADMIN).with(admin).contentType(MediaType.APPLICATION_JSON).content(DRAFT))
                 .andExpect(status().isOk());
         mvc.perform(delete(ADMIN + "/notes/legacy?revision=1").with(admin)).andExpect(status().isNoContent());
@@ -171,19 +245,19 @@ class DiaryFlowTest {
                 .andExpect(status().isOk());
         mvc.perform(put(note).with(admin).contentType(MediaType.APPLICATION_JSON).content(data))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.notes[0].time").isString());
-        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$.title").value("")).andExpect(jsonPath("$.body").value(""))
+        mvc.perform(get(PUBLIC).cookie(reader)).andExpect(jsonPath("$.title").value("")).andExpect(jsonPath("$.body").value(""))
                 .andExpect(jsonPath("$.notes[0].body").value("short note"));
-        mvc.perform(get("/api/diary")).andExpect(jsonPath("$[0].title").value(""));
+        mvc.perform(get("/api/diary").cookie(reader)).andExpect(jsonPath("$[0].title").value(""));
         mvc.perform(get("/api/admin/diary").with(admin)).andExpect(jsonPath("$[0].status").value("mixed"));
         mvc.perform(put(note).with(admin).contentType(MediaType.APPLICATION_JSON).content(data))
                 .andExpect(status().isConflict());
         mvc.perform(post(ADMIN + "/publish?revision=1").with(admin)).andExpect(status().isOk());
-        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$.body").value("private text"))
+        mvc.perform(get(PUBLIC).cookie(reader)).andExpect(jsonPath("$.body").value("private text"))
                 .andExpect(jsonPath("$.notes.length()").value(1));
         mvc.perform(post(note + "/unpublish?revision=1").with(admin)).andExpect(status().isOk());
         mvc.perform(put(note).with(admin).contentType(MediaType.APPLICATION_JSON).content(data.replace(":0", ":1")))
                 .andExpect(status().isConflict());
-        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$.notes.length()").value(0));
+        mvc.perform(get(PUBLIC).cookie(reader)).andExpect(jsonPath("$.notes.length()").value(0));
     }
 
     @Test
@@ -201,19 +275,19 @@ class DiaryFlowTest {
                 .andExpect(status().isOk());
         jdbc.update("UPDATE diary_notes SET recorded_at = ? WHERE id = ?", "2026-12-14 08:42:32", "c".repeat(32));
         jdbc.update("UPDATE diary_notes SET recorded_at = ? WHERE id = ?", "2026-12-14 08:42:04", "b".repeat(32));
-        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$.notes.length()").value(1));
+        mvc.perform(get(PUBLIC).cookie(reader)).andExpect(jsonPath("$.notes.length()").value(1));
         String edited = """
                 {"body":"second revised","revision":1,"publish":true,"title":"Shared 2","titleRevision":2}
                 """;
         mvc.perform(put(second).with(admin).contentType(MediaType.APPLICATION_JSON).content(edited))
                 .andExpect(status().isOk());
-        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$.title").value("Shared 2"))
+        mvc.perform(get(PUBLIC).cookie(reader)).andExpect(jsonPath("$.title").value("Shared 2"))
                 .andExpect(jsonPath("$.notes[0].body").value("first"))
                 .andExpect(jsonPath("$.notes[1].body").value("second revised"))
                 .andExpect(jsonPath("$.notes[1].time").value("08:42"));
         mvc.perform(post(first + "/unpublish?revision=1").with(admin)).andExpect(status().isOk());
         mvc.perform(post(second + "/unpublish?revision=2").with(admin)).andExpect(status().isOk());
-        mvc.perform(get("/api/diary")).andExpect(content().json("[]"));
+        mvc.perform(get("/api/diary").cookie(reader)).andExpect(content().json("[]"));
         mvc.perform(get(ADMIN).with(admin)).andExpect(jsonPath("$.notes[0].time").value("08:42"));
     }
 
@@ -222,8 +296,8 @@ class DiaryFlowTest {
         var admin = user("writer").roles("ADMIN");
         mvc.perform(put(ADMIN).with(admin).contentType(MediaType.APPLICATION_JSON).content(DRAFT))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("draft"));
-        mvc.perform(get(PUBLIC)).andExpect(status().isNotFound());
-        mvc.perform(get("/api/diary")).andExpect(content().json("[]"));
+        mvc.perform(get(PUBLIC).cookie(reader)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/diary").cookie(reader)).andExpect(content().json("[]"));
         mvc.perform(get("/api/admin/diary").with(admin)).andExpect(jsonPath("$[0].status").value("draft"));
         mvc.perform(get(ADMIN).with(admin)).andExpect(jsonPath("$.body").value("private text"));
         mvc.perform(put(ADMIN).with(admin).contentType(MediaType.APPLICATION_JSON).content(DRAFT))
@@ -233,14 +307,14 @@ class DiaryFlowTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(2));
         mvc.perform(post(ADMIN + "/publish?revision=1").with(admin)).andExpect(status().isConflict());
         mvc.perform(post(ADMIN + "/publish?revision=2").with(admin)).andExpect(status().isOk());
-        mvc.perform(get(PUBLIC)).andExpect(jsonPath("$.body").value("revised")).andExpect(jsonPath("$.revision").doesNotExist());
-        mvc.perform(get("/api/diary")).andExpect(jsonPath("$[0].date").value("2026-12-14"))
+        mvc.perform(get(PUBLIC).cookie(reader)).andExpect(jsonPath("$.body").value("revised")).andExpect(jsonPath("$.revision").doesNotExist());
+        mvc.perform(get("/api/diary").cookie(reader)).andExpect(jsonPath("$[0].date").value("2026-12-14"))
                 .andExpect(jsonPath("$[0].body").doesNotExist());
         mvc.perform(put(ADMIN).with(admin).contentType(MediaType.APPLICATION_JSON).content(edit.replace(":1", ":3")))
                 .andExpect(status().isConflict());
         mvc.perform(post(ADMIN + "/unpublish?revision=3").with(admin))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("draft"));
-        mvc.perform(get(PUBLIC)).andExpect(status().isNotFound());
-        mvc.perform(get("/api/diary")).andExpect(content().json("[]"));
+        mvc.perform(get(PUBLIC).cookie(reader)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/diary").cookie(reader)).andExpect(content().json("[]"));
     }
 }
