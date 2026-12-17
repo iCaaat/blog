@@ -51,7 +51,9 @@ class FileManagementTest {
     private static final String FOLDERS = "/api/admin/file-folders";
 
     @TempDir
+    static Path testStorage;
     static Path storage;
+    static Path diaryStorage;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -63,7 +65,10 @@ class FileManagementTest {
 
     @DynamicPropertySource
     static void storageRoot(DynamicPropertyRegistry registry) {
+        storage = testStorage.resolve("files");
+        diaryStorage = testStorage.resolve("diary-images");
         registry.add("app.storage.root", () -> storage.toString());
+        registry.add("app.storage.diary-root", () -> diaryStorage.toString());
     }
 
     @BeforeEach
@@ -92,8 +97,11 @@ class FileManagementTest {
                     file_id CHAR(36) PRIMARY KEY REFERENCES stored_files(id) ON DELETE CASCADE, png BLOB
                 )
                 """);
-        try (var objects = Files.list(storage)) {
-            for (Path object : objects.toList()) Files.delete(object);
+        for (Path root : List.of(storage, diaryStorage)) {
+            Files.createDirectories(root);
+            try (var objects = Files.list(root)) {
+                for (Path object : objects.toList()) Files.delete(object);
+            }
         }
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
     }
@@ -351,6 +359,21 @@ class FileManagementTest {
         var gif = new MockMultipartFile("file", "sticker.gif", "image/gif", out.toByteArray());
         String image = id(mvc.perform(multipart(FILES).file(gif).param("purpose", "DIARY_IMAGE").with(admin))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.visibility").value("PRIVATE")).andReturn());
+        String storageKey = jdbc.queryForObject("SELECT storage_key FROM stored_files WHERE id = ?", String.class, image);
+        assertThat(diaryStorage.resolve(storageKey)).exists();
+        assertThat(storage.resolve(storageKey)).doesNotExist();
+        mvc.perform(get(FILES).with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(0));
+        mvc.perform(get(FILES).param("q", "sticker.gif").with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(0));
+        mvc.perform(get(FILES + "/" + image + "/preview").with(admin)).andExpect(status().isOk())
+                .andExpect(content().bytes(out.toByteArray()));
+        String folder = createFolder(null, "个人目录");
+        mvc.perform(patch(FILES + "/" + image + "/folder").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"folderId\":\"%s\"}".formatted(folder)).with(admin))
+                .andExpect(status().isConflict());
+        mvc.perform(multipart(FILES).file(gif).param("purpose", "DIARY_IMAGE").param("folderId", folder).with(admin))
+                .andExpect(status().isBadRequest());
         String path = "/api/diary/" + date + "/images/" + image;
         String draft = """
                 {"title":"Diary","body":"Hi 😊![](diary-sticker:%s)","revision":0}
@@ -363,6 +386,12 @@ class FileManagementTest {
         mvc.perform(head(path)).andExpect(status().isUnauthorized());
         mvc.perform(get(path).cookie(reader)).andExpect(status().isOk()).andExpect(content().bytes(out.toByteArray()))
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")));
+        // An older image in the ordinary root remains readable, but stays out of its list.
+        Files.move(diaryStorage.resolve(storageKey), storage.resolve(storageKey));
+        mvc.perform(get(path).cookie(reader)).andExpect(status().isOk()).andExpect(content().bytes(out.toByteArray()));
+        mvc.perform(get(FILES).with(admin)).andExpect(jsonPath("$.total").value(0));
+        Files.copy(storage.resolve(storageKey), diaryStorage.resolve(storageKey));
+        mvc.perform(get(path).cookie(reader)).andExpect(status().isOk()).andExpect(content().bytes(out.toByteArray()));
         mvc.perform(head(path).cookie(reader)).andExpect(status().isOk());
         mvc.perform(get("/api/files/" + image + "/preview")).andExpect(status().isNotFound());
         mvc.perform(patch(FILES + "/" + image + "/visibility").with(admin)
@@ -372,10 +401,10 @@ class FileManagementTest {
         mvc.perform(post(diary + "/unpublish?revision=2").with(admin)).andExpect(status().isOk());
         mvc.perform(get(path).cookie(reader)).andExpect(status().isNotFound());
         mvc.perform(put(diary).with(admin).contentType(MediaType.APPLICATION_JSON)
-                        .content(draft.replace(image, UUID.randomUUID().toString()).replace(":0", ":3")))
+                        .content(draft.replace(image, UUID.randomUUID().toString()).replace("\"revision\":0", "\"revision\":3")))
                 .andExpect(status().isUnprocessableContent());
         mvc.perform(put(diary).with(admin).contentType(MediaType.APPLICATION_JSON)
-                        .content(draft.replace(":0", ":3").replace("![](diary-sticker:", "removed (")))
+                        .content(draft.replace("\"revision\":0", "\"revision\":3").replace("![](diary-sticker:", "removed (")))
                 .andExpect(status().isOk());
         mvc.perform(post(diary + "/publish?revision=4").with(admin)).andExpect(status().isOk());
         mvc.perform(get(path).cookie(reader)).andExpect(status().isNotFound());
@@ -387,7 +416,7 @@ class FileManagementTest {
                 .andExpect(status().isOk());
         mvc.perform(get(path).cookie(reader)).andExpect(status().isNotFound());
         mvc.perform(put(note).with(admin).contentType(MediaType.APPLICATION_JSON)
-                        .content(shortDraft.replace(":0", ":1").replace("false", "true")))
+                        .content(shortDraft.replace("\"revision\":0", "\"revision\":1").replace("\"publish\":false", "\"publish\":true")))
                 .andExpect(status().isOk());
         mvc.perform(get(path).cookie(reader)).andExpect(status().isOk()).andExpect(content().bytes(out.toByteArray()));
         mvc.perform(post(note + "/unpublish?revision=2").with(admin)).andExpect(status().isOk());
@@ -397,6 +426,9 @@ class FileManagementTest {
         mvc.perform(get(path).cookie(reader)).andExpect(status().isNotFound());
         mvc.perform(get(FILES + "/" + image + "/preview").with(admin))
                 .andExpect(status().isOk()).andExpect(content().bytes(out.toByteArray()));
+        mvc.perform(delete(FILES + "/" + image).with(admin)).andExpect(status().isNoContent());
+        assertThat(storage.resolve(storageKey)).doesNotExist();
+        assertThat(diaryStorage.resolve(storageKey)).doesNotExist();
     }
 
     @Test

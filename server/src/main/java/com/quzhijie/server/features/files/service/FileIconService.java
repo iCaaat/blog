@@ -1,6 +1,7 @@
 package com.quzhijie.server.features.files.service;
 
 import com.quzhijie.server.features.files.entity.StoredFile;
+import com.quzhijie.server.features.files.enums.FilePurpose;
 import com.quzhijie.server.features.files.mapper.FileIconMapper;
 import com.quzhijie.server.features.files.storage.FileStorage;
 import lombok.RequiredArgsConstructor;
@@ -23,7 +24,7 @@ public class FileIconService {
     }
 
     public byte[] get(StoredFile file) {
-        if (!supports(file.getOriginalName())) return null;
+        if (FilePurpose.DIARY_IMAGE.name().equals(file.getPurpose()) || !supports(file.getOriginalName())) return null;
         try {
             var cached = icons.selectById(file.getId());
             if (cached != null) return cached.getPng();

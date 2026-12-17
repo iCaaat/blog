@@ -9,6 +9,7 @@
 | 环境变量 | 默认值 | 用途 |
 | --- | --- | --- |
 | `BLOG_STORAGE_ROOT` | `./data/files` | 文件内容目录 |
+| `BLOG_DIARY_STORAGE_ROOT` | `./data/diary-images` | 日记照片和表情包的独立目录 |
 | `BLOG_MAX_FILE_SIZE` | `512MB` | 普通文件上传上限 |
 | `BLOG_MAX_IMAGE_SIZE` | `10MB` | 文章图片上传及图片预览验证的大小上限 |
 | `BLOG_MAX_REQUEST_SIZE` | `520MB` | Multipart 请求总大小上限 |
@@ -55,6 +56,20 @@
 ## 日记正文图片
 
 日记照片和表情包以 `DIARY_IMAGE` 用途上传，保持私有。通过阅读口令验证后，访客通过 `GET /api/diary/{date}/images/{id}` 获取当天已发布的原日记或短记正文引用的图片。保存草稿和发布时都会校验引用。当天最后一处公开引用撤回后，图片链接返回 404。未通过口令验证的访问返回 401。
+
+日记图片默认从个人文件和个人文件管理列表中排除，新上传的图片保存在 `app.storage.diary-root` 指定的目录。管理员仍可通过文件 ID 预览，磁盘文件名和正文引用方式不变。旧版存储目录中的日记图片在迁移前仍然可读。
+
+### 已有图片迁移
+
+迁移前停止后端并备份文件元数据。服务器将 `app.storage.diary-root` 设置为实际目录（例如 `/opt/blog/data/diary-images`），确保运行后端的账号可读写该目录。以具备文件读写权限的账号运行以下步骤，路径根据服务器配置填写。迁移脚本运行后确认新目录及图片的属主和权限可供后端账号读写，归档目录只对运维账号开放。
+
+```sh
+mysql -u blog -p -N -B blog -e "SELECT storage_key,size_bytes,sha256 FROM stored_files WHERE purpose='DIARY_IMAGE' AND state='ACTIVE' ORDER BY id" > diary-images.tsv
+python3 server/deploy/migrate-diary-images.py /opt/blog/data/files /opt/blog/data/diary-images /opt/blog/rollback/RELEASE/diary-originals < diary-images.tsv
+mysql -u blog -p blog -e "UPDATE stored_files SET folder_id=NULL WHERE purpose='DIARY_IMAGE' AND folder_id IS NOT NULL"
+```
+
+迁移脚本根据元数据检查文件长度和 SHA-256，将校验一致的图片复制至新目录后再归档旧副本，可重复运行。恢复旧版时将归档的原始文件按同名恢复到普通存储目录。没有数据库结构变更。迁移结束后启动新版，检查个人文件列表、后台预览及口令验证后的日记图片。
 
 ## 文件状态
 

@@ -11,6 +11,7 @@ import com.quzhijie.server.features.files.mapper.StoredFileMapper;
 import com.quzhijie.server.features.files.storage.FileStorage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -40,15 +41,18 @@ public class StoredFileService {
     private final StoredFileMapper files;
     private final FileFolderService folders;
     private final FileStorage storage;
+    private final FileStorage diaryStorage;
     private final long maxFileSize;
     private final long maxImageSize;
 
     public StoredFileService(StoredFileMapper files, FileFolderService folders, FileStorage storage,
+                             @Qualifier("diaryFileStorage") FileStorage diaryStorage,
                              @Value("${app.storage.max-file-size}") String maxFileSize,
                              @Value("${app.storage.max-image-size}") String maxImageSize) {
         this.files = files;
         this.folders = folders;
         this.storage = storage;
+        this.diaryStorage = diaryStorage;
         this.maxFileSize = DataSize.parse(maxFileSize).toBytes();
         this.maxImageSize = DataSize.parse(maxImageSize).toBytes();
         if (this.maxFileSize < 1 || this.maxImageSize < 1) {
@@ -66,6 +70,7 @@ public class StoredFileService {
                 .isNull(folderId == null, StoredFile::getFolderId)
                 .eq(folderId != null, StoredFile::getFolderId, folderId)
                 .eq(purpose != null, StoredFile::getPurpose, purpose == null ? null : purpose.name())
+                .ne(purpose == null, StoredFile::getPurpose, FilePurpose.DIARY_IMAGE.name())
                 .orderByDesc(StoredFile::getCreatedAt, StoredFile::getId);
         if (StringUtils.hasText(search)) {
             String literal = search.strip().replace("!", "!!").replace("%", "!%").replace("_", "!_");
@@ -79,6 +84,9 @@ public class StoredFileService {
     public StoredFile upload(String originalName, String folderId, FilePurpose purpose, long declaredSize,
                              InputStream input) {
         boolean imageRequired = purpose == FilePurpose.ARTICLE_IMAGE || purpose == FilePurpose.DIARY_IMAGE;
+        if (purpose == FilePurpose.DIARY_IMAGE && folderId != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "日记图片使用独立存储目录");
+        }
         long limit = imageRequired ? Math.min(maxFileSize, maxImageSize) : maxFileSize;
         if (declaredSize <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "文件不能为空");
@@ -98,11 +106,12 @@ public class StoredFileService {
         files.insert(file);
 
         try {
-            var stored = storage.store(file.getStorageKey(), input, limit);
+            FileStorage target = storageFor(file);
+            var stored = target.store(file.getStorageKey(), input, limit);
             if (stored.size() == 0) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "文件不能为空");
             }
-            String imageType = stored.size() <= maxImageSize ? ImageType.detect(storage.open(file.getStorageKey())) : null;
+            String imageType = stored.size() <= maxImageSize ? ImageType.detect(target.open(file.getStorageKey())) : null;
             if (imageRequired && imageType == null) {
                 throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "请选择有效的 PNG、JPEG 或 GIF 图片");
             }
@@ -162,6 +171,9 @@ public class StoredFileService {
     }
 
     public StoredFile move(String id, String folderId) {
+        if (FilePurpose.DIARY_IMAGE.name().equals(find(id, false).getPurpose()) && folderId != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "日记图片使用独立存储目录");
+        }
         folders.requireFolder(folderId);
         files.update(activeUpdate(id).set(StoredFile::getFolderId, folderId));
         return find(id, false);
@@ -186,7 +198,7 @@ public class StoredFileService {
             throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "该文件不支持图片预览");
         }
         try {
-            return new FileContent(file, storage.open(file.getStorageKey()));
+            return new FileContent(file, storageFor(file).open(file.getStorageKey()));
         } catch (NoSuchFileException missing) {
             throw notFound();
         } catch (IOException failure) {
@@ -219,7 +231,7 @@ public class StoredFileService {
 
     private void removeContents(StoredFile file) {
         try {
-            storage.delete(file.getStorageKey());
+            storageFor(file).delete(file.getStorageKey());
         } catch (IOException failure) {
             throw storageError(failure);
         }
@@ -229,6 +241,10 @@ public class StoredFileService {
 
     private LambdaUpdateWrapper<StoredFile> activeUpdate(String id) {
         return Wrappers.<StoredFile>lambdaUpdate().eq(StoredFile::getId, id).eq(StoredFile::getState, ACTIVE);
+    }
+
+    private FileStorage storageFor(StoredFile file) {
+        return FilePurpose.DIARY_IMAGE.name().equals(file.getPurpose()) ? diaryStorage : storage;
     }
 
     private ResponseStatusException tooLarge() {
