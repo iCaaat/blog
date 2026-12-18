@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # 重启 Blog 后端服务（systemd: blog-backend）
-# 用法：./restart.sh       普通用户会自动 sudo
-# 升级流程：上传新 jar 覆盖 /opt/blog/backend/app.jar 后执行本脚本即可
+# 服务器用法：sudo blog-restart
 set -euo pipefail
 
 SERVICE="blog-backend"
@@ -18,16 +17,24 @@ if [[ ! -f "$JAR" ]]; then
 fi
 
 echo "[重启] $SERVICE ..."
-systemctl restart "$SERVICE"
+if systemctl restart "$SERVICE"; then
+    SECONDS=0
+    while ((SECONDS < WAIT_SECONDS)); do
+        remaining=$((WAIT_SECONDS - SECONDS))
+        ((remaining > 0)) || break
+        request_timeout=$((remaining < 2 ? remaining : 2))
+        if systemctl is-active --quiet "$SERVICE" &&
+            curl -fsS --noproxy '*' --max-time "$request_timeout" "$HEALTH_URL" 2>/dev/null |
+                python3 -c 'import json, sys; sys.exit(json.load(sys.stdin).get("status") != "UP")' 2>/dev/null; then
+            echo "[成功] 服务已就绪"
+            exit 0
+        fi
+        if ((SECONDS < WAIT_SECONDS)); then sleep 1; fi
+    done
+    echo "[失败] 健康检查在 ${WAIT_SECONDS} 秒内未返回 UP" >&2
+else
+    echo "[失败] systemd 重启请求失败" >&2
+fi
 
-for ((i = 1; i <= WAIT_SECONDS; i++)); do
-    if curl -fsS --max-time 2 "$HEALTH_URL" 2>/dev/null | grep -q '"UP"'; then
-        echo "[成功] 服务已就绪，用时 ${i}s"
-        exit 0
-    fi
-    sleep 1
-done
-
-echo "[失败] ${WAIT_SECONDS}s 内未就绪，最近日志：" >&2
 journalctl -u "$SERVICE" -n 80 --no-pager >&2
 exit 1

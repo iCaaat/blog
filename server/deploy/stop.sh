@@ -1,35 +1,24 @@
 #!/usr/bin/env bash
 # 停止 Blog 后端服务（systemd: blog-backend）
-# 用法：./stop.sh      普通用户会自动 sudo
+# 服务器用法：sudo blog-stop
 set -euo pipefail
 
 SERVICE="blog-backend"
-WAIT_SECONDS=30
 
 [[ ${EUID} -eq 0 ]] || exec sudo -- "$0" "$@"
 
-if ! systemctl is-active --quiet "$SERVICE"; then
-    echo "[跳过] $SERVICE 未在运行"
-    exit 0
-fi
-
 echo "[停止] $SERVICE ..."
-systemctl stop "$SERVICE"
-
-for ((i = 1; i <= WAIT_SECONDS; i++)); do
-    if ! systemctl is-active --quiet "$SERVICE"; then
-        echo "[成功] 已停止，用时 ${i}s"
+if systemctl stop "$SERVICE"; then
+    if state=$(systemctl show "$SERVICE" -p ActiveState --value) &&
+        pid=$(systemctl show "$SERVICE" -p MainPID --value) &&
+        [[ $state == inactive && $pid == 0 ]]; then
+        echo "[成功] 服务已停止"
         exit 0
     fi
-    sleep 1
-done
-
-echo "[强制] ${WAIT_SECONDS}s 未正常退出，发送 SIGKILL"
-systemctl kill -s SIGKILL "$SERVICE" || true
-sleep 2
-
-if systemctl is-active --quiet "$SERVICE"; then
-    echo "[错误] 仍处于运行状态，请检查 journalctl -u $SERVICE" >&2
-    exit 1
+    echo "[失败] 未能确认服务已停止（ActiveState=${state:-未知}，MainPID=${pid:-未知}）" >&2
+else
+    echo "[失败] systemd 停止请求失败" >&2
 fi
-echo "[成功] 已强制停止"
+
+journalctl -u "$SERVICE" -n 50 --no-pager >&2
+exit 1

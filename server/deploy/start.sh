@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 启动 Blog 后端服务（systemd: blog-backend）
-# 用法：./start.sh      普通用户会自动 sudo
+# 服务器用法：sudo blog-start
 set -euo pipefail
 
 SERVICE="blog-backend"
@@ -16,22 +16,25 @@ if [[ ! -f "$JAR" ]]; then
     exit 1
 fi
 
-if systemctl is-active --quiet "$SERVICE"; then
-    echo "[跳过] $SERVICE 已在运行"
-    exit 0
+echo "[启动] $SERVICE ..."
+if systemctl start "$SERVICE"; then
+    SECONDS=0
+    while ((SECONDS < WAIT_SECONDS)); do
+        remaining=$((WAIT_SECONDS - SECONDS))
+        ((remaining > 0)) || break
+        request_timeout=$((remaining < 2 ? remaining : 2))
+        if systemctl is-active --quiet "$SERVICE" &&
+            curl -fsS --noproxy '*' --max-time "$request_timeout" "$HEALTH_URL" 2>/dev/null |
+                python3 -c 'import json, sys; sys.exit(json.load(sys.stdin).get("status") != "UP")' 2>/dev/null; then
+            echo "[成功] 服务已就绪"
+            exit 0
+        fi
+        if ((SECONDS < WAIT_SECONDS)); then sleep 1; fi
+    done
+    echo "[失败] 健康检查在 ${WAIT_SECONDS} 秒内未返回 UP" >&2
+else
+    echo "[失败] systemd 启动请求失败" >&2
 fi
 
-echo "[启动] $SERVICE ..."
-systemctl start "$SERVICE"
-
-for ((i = 1; i <= WAIT_SECONDS; i++)); do
-    if curl -fsS --max-time 2 "$HEALTH_URL" 2>/dev/null | grep -q '"UP"'; then
-        echo "[成功] 服务已就绪，用时 ${i}s"
-        exit 0
-    fi
-    sleep 1
-done
-
-echo "[失败] ${WAIT_SECONDS}s 内未就绪，最近日志：" >&2
 journalctl -u "$SERVICE" -n 50 --no-pager >&2
 exit 1
