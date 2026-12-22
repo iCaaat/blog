@@ -1,4 +1,4 @@
-import { BookOpen, FileText, FolderOpen, Library, NotebookPen } from '@lucide/vue'
+import { BookOpen, FileText, FolderOpen, HeartPulse, Library, NotebookPen } from '@lucide/vue'
 
 const images = `${import.meta.env.BASE_URL}images`
 
@@ -35,6 +35,13 @@ export const moduleGroups = [
   {
     title: '个人工具',
     entries: [
+      {
+        id: 'health',
+        name: '健康档案',
+        description: '按时间查看个人药历，需要访问口令。',
+        icon: HeartPulse,
+        to: { name: 'health' },
+      },
       {
         id: 'docs',
         name: '个人文档',

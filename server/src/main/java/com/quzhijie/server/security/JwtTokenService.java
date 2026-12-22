@@ -71,11 +71,24 @@ public class JwtTokenService {
     }
 
     public Jwt decodeDiaryToken(String value) {
-        return decode(value, "DIARY");
+        return decodePasscodeToken("DIARY", value);
     }
 
     public Jwt createDiaryToken(String passcodeId) {
-        return create(passcodeId, null, 0, "DIARY", DIARY_EXPIRATION);
+        return createPasscodeToken("DIARY", passcodeId, 0, DIARY_EXPIRATION);
+    }
+
+    public Jwt decodePasscodeToken(String scope, String value) {
+        return decode(value, passcodeType(scope));
+    }
+
+    public Jwt createPasscodeToken(String scope, String passcodeId, int version, Duration lifetime) {
+        return create(passcodeId, null, version, passcodeType(scope), lifetime);
+    }
+
+    private static String passcodeType(String scope) {
+        // Keep the original diary token type so previous grants survive the database upgrade.
+        return "DIARY".equals(scope) ? "DIARY" : "PASSCODE_" + scope;
     }
 
     public Jwt createAccessToken(String username, String role, int version) {

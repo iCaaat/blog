@@ -174,7 +174,7 @@ watch([current, loading], async ([entry, pending], _, onCleanup) => {
         <section v-if="locked" class="unlock-panel" aria-labelledby="unlock-title">
           <span class="lock-icon"><LockKeyhole :size="26" :stroke-width="1.5" /></span>
           <h2 id="unlock-title">林间手记 · 私人阅读</h2>
-          <p>请输入阅读口令。验证成功后，此浏览器可阅读 3 天。</p>
+          <p>请输入阅读口令。验证成功后，此浏览器可在授权有效期内阅读。</p>
           <form @submit.prevent="unlock">
             <label for="diary-passcode">阅读口令</label>
             <input id="diary-passcode" v-model="passcode" type="password" maxlength="72"

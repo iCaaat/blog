@@ -12,7 +12,7 @@ const links = [
   { label: '文章管理', name: 'admin-posts', icon: FileText },
   { label: '新建文章', name: 'admin-editor', icon: SquarePen },
   { label: '写日记', name: 'admin-diary', icon: NotebookPen },
-  { label: '日记口令', name: 'admin-diary-passcodes', icon: KeyRound },
+  { label: '口令管理', name: 'admin-passcodes', icon: KeyRound },
   { label: '个人文件', name: 'admin-files', icon: Folder },
   { label: '工具收藏', name: 'admin-resources', icon: Library },
 ]

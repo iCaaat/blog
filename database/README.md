@@ -53,8 +53,9 @@ SHOW DATABASES;
 | 13 | `tables/diary_notes.sql` | 创建分时短记表，引用日记日期 |
 | 14 | `seed/02_diary_examples.sql` | 按需导入林间手记的五篇公开示例 |
 | 15 | `tables/diary_weather.sql` | 创建每日天气快照表，引用日记日期 |
-| 16 | `tables/diary_passcodes.sql` | 创建日记阅读口令表 |
-| 17 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
+| 16 | `tables/access_passcodes.sql` | 创建按业务分类的访问口令表 |
+| 17 | `tables/health_medications.sql` | 创建健康档案药历表 |
+| 18 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
 
 第 1、2 步由初始化账号执行。后续建表和校验使用 `blog`。为已有库增加文件功能时，按第 5、6 步依次执行。已有文件功能的数据库接入工具收藏时，直接执行第 7 步，需迁入前台示例时执行第 8 步。
 
@@ -129,15 +130,27 @@ mysql --default-character-set=utf8mb4 -u blog -p blog < database/tables/diary_we
 
 管理页默认深圳，选中的城市保存在当前浏览器。没有快照时，浏览器向 [Open-Meteo](https://open-meteo.com/) 发送城市搜索词，或城市中心坐标、日期和天气字段。日期按所选城市的当地时间查询，较早的日期使用历史接口。当日气温范围和天气概况可保存，当前温度、湿度、风速仅供参考。请遵守 [Open-Meteo 免费服务条款](https://open-meteo.com/en/terms)，用于非商业用途并保留署名。
 
-## diary_passcodes 表
+## access_passcodes 表
 
-已有库在部署新版后端之前，使用 `blog` 账号执行 [tables/diary_passcodes.sql](tables/diary_passcodes.sql)。
+已有日记口令表的库，在部署新版后端前先备份 `diary_passcodes`，使用 `blog` 账号执行 [migrations/03_access_passcodes.sql](migrations/03_access_passcodes.sql)。脚本将原表升级为统一口令表，保留 ID、哈希和创建时间，并为已有口令设置 72 小时、版本 0 和日记分类。迁移后保留同名且可更新的日记分类视图，支持旧版后端在升级期间继续读取和维护日记口令。脚本可重复执行。新库直接执行 [tables/access_passcodes.sql](tables/access_passcodes.sql)。
 
 ```sh
-mysql --default-character-set=utf8mb4 -u blog -p blog < database/tables/diary_passcodes.sql
+mysql --default-character-set=utf8mb4 -u blog -p blog < database/migrations/03_access_passcodes.sql
 ```
 
-管理员从「日记口令」新增带备注的阅读口令，数据库保存 BCrypt 哈希。没有口令时访客无法阅读。通过验证后，浏览器收到 3 天有效的 HttpOnly Cookie，后端校验签名、到期时间和对应口令是否仍存在。删除口令会撤销该口令已有的阅读授权。管理员日记接口继续独立校验管理员身份；访客只能读取已发布日记及其正文引用的图片。
+管理员从「口令管理」按业务分类创建带备注的口令，数据库保存 BCrypt 哈希。每个口令独立设置验证后的授权时长（1～8760 小时），默认 72 小时。验证成功时 JWT 和 HttpOnly Cookie 使用相同时长，后端校验签名、到期时间、业务分类和口令版本。修改时长会增加版本并撤销此前授权，删除口令也会撤销授权。没有日记口令时访客无法阅读。原日记口令 API 地址兼容旧调用。管理员日记接口继续独立校验管理员身份；访客只能读取已发布日记及其正文引用的图片。
+
+## health_medications 表
+
+已有数据库启用健康档案前，先按上节升级统一口令表，再使用 `blog` 账号创建药历表。
+
+```sh
+mysql --default-character-set=utf8mb4 -u blog -p blog < database/tables/health_medications.sql
+```
+
+药历表初始为空。已创建旧版药历表的数据库，在启动新版后端前执行 [migrations/04_health_medication_logs.sql](migrations/04_health_medication_logs.sql)，保留旧记录并新增服药时间和记录版本。旧记录的时间为空，页面显示未记录时间。
+
+健康档案使用独立的 `HEALTH` 口令分类，在管理区「口令管理」中创建口令后可访问。通过口令验证即可在档案页新增、编辑和删除服药记录。每次服药单独存储，日期和分钟使用录入时选择的当地时间，列表按实际服药时间倒序查询。写入接口校验健康档案 Cookie、请求来源标头和记录版本。
 
 ## posts 表
 

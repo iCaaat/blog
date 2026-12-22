@@ -8,11 +8,6 @@ export const readPublished = (date, signal) => request(`/diary/${encodeURICompon
 export const unlockDiary = passcode => request('/diary/unlock', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ passcode }),
 })
-export const listPasscodes = () => adminSession.request('/admin/diary-passcodes')
-export const createPasscode = draft => adminSession.request('/admin/diary-passcodes', {
-  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft),
-})
-export const deletePasscode = id => adminSession.request(`/admin/diary-passcodes/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const listDiaries = signal => adminSession.request(base, { signal })
 export const readDiary = (date, signal) => adminSession.request(`${base}/${encodeURIComponent(date)}`, { signal })
 

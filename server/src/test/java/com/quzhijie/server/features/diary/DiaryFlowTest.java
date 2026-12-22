@@ -1,6 +1,6 @@
 package com.quzhijie.server.features.diary;
 
-import com.quzhijie.server.features.diary.service.DiaryAccessService;
+import com.quzhijie.server.features.passcodes.PasscodeScope;
 import com.quzhijie.server.security.JwtTokenService;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,15 +37,17 @@ class DiaryFlowTest {
     private MockMvc mvc;
     private Cookie reader;
     private static final String CODES = "/api/admin/diary-passcodes";
+    private static final String SCOPED_CODES = "/api/admin/passcodes/diary";
     private static final String UNLOCK = "/api/diary/unlock";
+    private static final String DIARY_COOKIE = PasscodeScope.DIARY.cookieName();
     private static final String FIXTURE_ID = "11111111-1111-1111-1111-111111111111";
 
     @BeforeEach
     void setup(@Autowired WebApplicationContext context, @Autowired JdbcTemplate jdbc,
                @Autowired JwtTokenService tokens) {
-        jdbc.update("INSERT INTO diary_passcodes (id,label,passcode_hash) VALUES (?,?,?)",
+        jdbc.update("INSERT INTO access_passcodes (id,label,passcode_hash) VALUES (?,?,?)",
                 FIXTURE_ID, "fixture", "$2a$10$" + "a".repeat(53));
-        reader = new Cookie(DiaryAccessService.COOKIE, tokens.createDiaryToken(FIXTURE_ID).getTokenValue());
+        reader = new Cookie(DIARY_COOKIE, tokens.createDiaryToken(FIXTURE_ID).getTokenValue());
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
     }
 
@@ -112,7 +114,7 @@ class DiaryFlowTest {
     @Test
     void diaryAccessRequiresValidCookieAndRevokesPerPasscode(@Autowired JdbcTemplate jdbc,
                                                           @Autowired JwtTokenService tokens) throws Exception {
-        jdbc.update("DELETE FROM diary_passcodes");
+        jdbc.update("DELETE FROM access_passcodes");
         jdbc.update("INSERT INTO diary_entries VALUES ('2026-12-14','Day','Body','published',1)");
         var admin = user("writer").roles("ADMIN");
         String first = """
@@ -137,6 +139,7 @@ class DiaryFlowTest {
         mvc.perform(post(CODES).with(admin).contentType(MediaType.APPLICATION_JSON).content(second))
                 .andExpect(status().isNoContent());
         mvc.perform(get(CODES).with(admin)).andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].validityHours").value(72))
                 .andExpect(jsonPath("$[0].hash").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$[0].passcode").doesNotHaveJsonPath());
 
@@ -148,7 +151,7 @@ class DiaryFlowTest {
         mvc.perform(get(PUBLIC).cookie(family)).andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")));
         mvc.perform(get("/api/diary").cookie(friend)).andExpect(status().isOk());
-        mvc.perform(get(PUBLIC).cookie(new Cookie(DiaryAccessService.COOKIE, "invalid"))).andExpect(status().isUnauthorized());
+        mvc.perform(get(PUBLIC).cookie(new Cookie(DIARY_COOKIE, "invalid"))).andExpect(status().isUnauthorized());
         mvc.perform(get(CODES).header("Authorization", "Bearer " + family.getValue())).andExpect(status().isUnauthorized());
 
         mvc.perform(delete(CODES + "/" + jwt.getSubject()).with(admin)).andExpect(status().isNoContent());
@@ -156,15 +159,69 @@ class DiaryFlowTest {
         mvc.perform(get(PUBLIC).cookie(friend)).andExpect(status().isOk());
     }
 
+    @Test
+    void scopedPasscodeValidityRevokesPreviousGrants(@Autowired JdbcTemplate jdbc,
+                                                   @Autowired JwtTokenService tokens) throws Exception {
+        jdbc.update("INSERT INTO diary_entries VALUES ('2026-12-14','Day','Body','published',1)");
+        String otherId = "22222222-2222-2222-2222-222222222222";
+        jdbc.update("INSERT INTO access_passcodes (id,scope,label,passcode_hash) VALUES (?,?,?,?)",
+                otherId, "OTHER", "unrelated", "$2a$10$" + "a".repeat(53));
+        var admin = user("writer").roles("ADMIN");
+        String draft = """
+                {"label":"Family","passcode":"custom-123456","validityHours":1}
+                """;
+        mvc.perform(get(SCOPED_CODES)).andExpect(status().isUnauthorized());
+        mvc.perform(get(SCOPED_CODES).with(user("reader").roles("USER"))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/passcodes/other").with(admin)).andExpect(status().isNotFound());
+        mvc.perform(post(SCOPED_CODES).with(admin).contentType(MediaType.APPLICATION_JSON)
+                .content(draft.replace(":1", ":0"))).andExpect(status().isBadRequest());
+        mvc.perform(post(SCOPED_CODES).with(admin).contentType(MediaType.APPLICATION_JSON)
+                .content(draft.replace(":1", ":8761"))).andExpect(status().isBadRequest());
+        mvc.perform(post(SCOPED_CODES).with(admin).contentType(MediaType.APPLICATION_JSON)
+                .content(draft)).andExpect(status().isNoContent());
+        mvc.perform(get(SCOPED_CODES).with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2));
+        Cookie oldGrant = unlock("custom-123456", 3600);
+        var jwt = tokens.decodeDiaryToken(oldGrant.getValue());
+        org.assertj.core.api.Assertions.assertThat(java.time.Duration.between(jwt.getIssuedAt(), jwt.getExpiresAt()))
+                .isEqualTo(java.time.Duration.ofHours(1));
+        String path = SCOPED_CODES + "/" + jwt.getSubject() + "/validity";
+        mvc.perform(get(PUBLIC).cookie(oldGrant)).andExpect(status().isOk());
+        mvc.perform(get(PUBLIC).cookie(new Cookie(DIARY_COOKIE,
+                tokens.createDiaryToken(otherId).getTokenValue()))).andExpect(status().isUnauthorized());
+        mvc.perform(patch(path).contentType(MediaType.APPLICATION_JSON).content("{\"validityHours\":168}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(patch(path).with(admin).contentType(MediaType.APPLICATION_JSON).content("{\"validityHours\":0}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(patch(SCOPED_CODES + "/" + otherId + "/validity").with(admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"validityHours\":168}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(patch(path).with(admin).contentType(MediaType.APPLICATION_JSON).content("{\"validityHours\":168}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(PUBLIC).cookie(oldGrant)).andExpect(status().isUnauthorized());
+        mvc.perform(get(PUBLIC).cookie(reader)).andExpect(status().isOk());
+        Cookie newGrant = unlock("custom-123456", 604800);
+        var updatedJwt = tokens.decodeDiaryToken(newGrant.getValue());
+        org.assertj.core.api.Assertions.assertThat(java.time.Duration.between(updatedJwt.getIssuedAt(), updatedJwt.getExpiresAt()))
+                .isEqualTo(java.time.Duration.ofDays(7));
+        mvc.perform(patch(path).with(admin).contentType(MediaType.APPLICATION_JSON).content("{\"validityHours\":168}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(PUBLIC).cookie(newGrant)).andExpect(status().isOk());
+    }
+
     private Cookie unlock(String passcode) throws Exception {
+        return unlock(passcode, 259200);
+    }
+
+    private Cookie unlock(String passcode, long expectedSeconds) throws Exception {
         var response = mvc.perform(post(UNLOCK).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"passcode\":\"" + passcode + "\"}"))
                 .andExpect(status().isNoContent())
-                .andExpect(header().string("Set-Cookie", org.hamcrest.Matchers.containsString("Max-Age=259200")))
+                .andExpect(header().string("Set-Cookie", org.hamcrest.Matchers.containsString("Max-Age=" + expectedSeconds)))
                 .andExpect(header().string("Set-Cookie", org.hamcrest.Matchers.containsString("HttpOnly")))
                 .andExpect(header().string("Set-Cookie", org.hamcrest.Matchers.containsString("SameSite=Strict")))
                 .andReturn().getResponse();
-        return response.getCookie(DiaryAccessService.COOKIE);
+        return response.getCookie(DIARY_COOKIE);
     }
 
     @Test

@@ -20,6 +20,12 @@ const router = createRouter({
       meta: { nav: 'hub', layout: 'diary', title: '林间手记 · 日记' },
     },
     {
+      path: '/health',
+      name: 'health',
+      component: () => import('../features/health/HealthView.vue'),
+      meta: { nav: 'hub', title: '健康档案' },
+    },
+    {
       path: '/resources',
       name: 'resources',
       component: () => import('../features/resources/ResourcesView.vue'),
@@ -49,10 +55,11 @@ const router = createRouter({
           meta: { title: '写日记' },
         },
         {
-          path: 'diary-passcodes',
-          name: 'admin-diary-passcodes',
-          component: () => import('../features/diary/AdminDiaryPasscodes.vue'),
-          meta: { title: '日记口令' },
+          path: 'passcodes',
+          alias: 'diary-passcodes',
+          name: 'admin-passcodes',
+          component: () => import('../features/passcodes/AdminPasscodesView.vue'),
+          meta: { title: '口令管理' },
         },
         {
           path: 'editor/:id?',

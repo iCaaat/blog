@@ -1,7 +1,0 @@
-CREATE TABLE IF NOT EXISTS blog.diary_passcodes (
-    id CHAR(36) PRIMARY KEY,
-    label VARCHAR(80) NOT NULL,
-    passcode_hash VARCHAR(100) NOT NULL,
-    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
-) ENGINE = InnoDB DEFAULT CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci
-  COMMENT = '日记阅读口令';
