@@ -6,9 +6,12 @@ import 'element-plus/es/components/message/style/css'
 import 'element-plus/es/components/message-box/style/css'
 import { RouterLink } from 'vue-router'
 import { deleteMedication, listMedications, saveMedication, unlockHealth } from './healthApi.js'
+import HealthStatusPanel from './HealthStatusPanel.vue'
+import { localDateTime, recordId } from './healthRecords.js'
 
 const medications = ref([])
 const loading = ref(true)
+const authorized = ref(false)
 const locked = ref(false)
 const loadError = ref(false)
 const passcode = ref('')
@@ -21,22 +24,11 @@ const formError = ref('')
 const editor = ref(null)
 const today = ref(localTime().medicationDate)
 let dateTimer
+let medicationRequest
 
 function localTime() {
-  const now = new Date()
-  const pad = value => String(value).padStart(2, '0')
-  return {
-    medicationDate: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
-    medicationTime: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
-  }
-}
-
-function recordId() {
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  bytes[6] = (bytes[6] & 15) | 64
-  bytes[8] = (bytes[8] & 63) | 128
-  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+  const [medicationDate, medicationTime] = localDateTime().split('T')
+  return { medicationDate, medicationTime }
 }
 
 const timeText = record => record.medicationTime?.slice(0, 5) || '未记录时间'
@@ -56,6 +48,7 @@ const days = computed(() => {
 
 watch(reload, async (_, __, onCleanup) => {
   const controller = new AbortController()
+  medicationRequest = controller
   onCleanup(() => controller.abort())
   loading.value = true
   locked.value = false
@@ -63,10 +56,13 @@ watch(reload, async (_, __, onCleanup) => {
   medications.value = []
   try {
     const rows = await listMedications(controller.signal)
-    if (!controller.signal.aborted) medications.value = rows
+    if (!controller.signal.aborted) {
+      medications.value = rows
+      authorized.value = true
+    }
   } catch (error) {
     if (!controller.signal.aborted) {
-      if (error.status === 401) locked.value = true
+      if (error.status === 401) lockHealth(authorized.value)
       else loadError.value = true
     }
   } finally {
@@ -140,11 +136,18 @@ function closeEditor() {
   formError.value = ''
 }
 
+function lockHealth(expired = true) {
+  medicationRequest?.abort()
+  medications.value = []
+  authorized.value = false
+  loading.value = false
+  locked.value = true
+  unlockError.value = expired ? '授权已失效，请重新输入口令。' : ''
+}
+
 function mutationError(error) {
   if (error.status === 401) {
-    medications.value = []
-    locked.value = true
-    unlockError.value = '授权已失效，请重新输入口令。'
+    lockHealth()
     return
   }
   if (error.status === 409 || error.status === 404) {
@@ -211,11 +214,11 @@ async function remove(record) {
       <span class="private-label"><LockKeyhole :size="15" /> 私人档案</span>
     </header>
 
-    <section v-if="loading" class="notice-panel" role="status">正在加载健康档案…</section>
+    <section v-if="loading && !authorized" class="notice-panel" role="status">正在加载健康档案…</section>
     <section v-else-if="locked" class="unlock-panel" aria-labelledby="health-unlock-title">
       <span class="panel-icon"><LockKeyhole :size="25" :stroke-width="1.6" /></span>
       <h2 id="health-unlock-title">验证访问口令</h2>
-      <p>验证成功后，可在授权有效期内查看和记录药历。</p>
+      <p>验证成功后，可在授权有效期内查看和管理健康档案。</p>
       <form @submit.prevent="unlock">
         <label for="health-passcode">健康档案口令</label>
         <ElInput id="health-passcode" v-model="passcode" type="password" show-password maxlength="72"
@@ -226,8 +229,14 @@ async function remove(record) {
         </ElButton>
       </form>
     </section>
-    <section v-else-if="loadError" class="notice-panel" role="alert">
+    <section v-else-if="loadError && !authorized" class="notice-panel" role="alert">
       档案加载失败。<ElButton text @click="reload++">重新加载</ElButton>
+    </section>
+    <template v-else>
+    <HealthStatusPanel @unauthorized="lockHealth" />
+    <section v-if="loading" class="notice-panel" role="status">正在加载药历…</section>
+    <section v-else-if="loadError" class="notice-panel" role="alert">
+      药历加载失败。<ElButton text @click="reload++">重新加载</ElButton>
     </section>
     <section v-else class="medications" aria-labelledby="medications-heading">
       <header class="section-header">
@@ -275,8 +284,8 @@ async function remove(record) {
           <label>剂量（选填）
             <ElInput v-model="draft.dosage" placeholder="例如，1 片" maxlength="120" :disabled="loadingDraft" />
           </label>
-          <label>频次（选填）
-            <ElInput v-model="draft.frequency" placeholder="如已记录的用药频次" maxlength="120" :disabled="loadingDraft" />
+          <label>用法频次（选填）
+            <ElInput v-model="draft.frequency" placeholder="例如：医嘱中的每日次数" maxlength="120" :disabled="loadingDraft" />
           </label>
           <label class="full-field">备注（选填）
             <ElInput v-model="draft.notes" type="textarea" :rows="2" maxlength="2000" :disabled="loadingDraft" />
@@ -327,6 +336,7 @@ async function remove(record) {
         </li>
       </ol>
     </section>
+    </template>
   </div>
 </template>
 

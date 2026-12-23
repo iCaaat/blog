@@ -55,7 +55,9 @@ SHOW DATABASES;
 | 15 | `tables/diary_weather.sql` | 创建每日天气快照表，引用日记日期 |
 | 16 | `tables/access_passcodes.sql` | 创建按业务分类的访问口令表 |
 | 17 | `tables/health_medications.sql` | 创建健康档案药历表 |
-| 18 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
+| 18 | `tables/health_abnormalities.sql` | 创建身体异常及恢复记录表 |
+| 19 | `tables/health_measurements.sql` | 创建健康指标测量记录表 |
+| 20 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
 
 第 1、2 步由初始化账号执行。后续建表和校验使用 `blog`。为已有库增加文件功能时，按第 5、6 步依次执行。已有文件功能的数据库接入工具收藏时，直接执行第 7 步，需迁入前台示例时执行第 8 步。
 
@@ -151,6 +153,17 @@ mysql --default-character-set=utf8mb4 -u blog -p blog < database/tables/health_m
 药历表初始为空。已创建旧版药历表的数据库，在启动新版后端前执行 [migrations/04_health_medication_logs.sql](migrations/04_health_medication_logs.sql)，保留旧记录并新增服药时间和记录版本。旧记录的时间为空，页面显示未记录时间。
 
 健康档案使用独立的 `HEALTH` 口令分类，在管理区「口令管理」中创建口令后可访问。通过口令验证即可在档案页新增、编辑和删除服药记录。每次服药单独存储，日期和分钟使用录入时选择的当地时间，列表按实际服药时间倒序查询。写入接口校验健康档案 Cookie、请求来源标头和记录版本。
+
+## health_abnormalities 和 health_measurements 表
+
+已有数据库启用健康情况板块前，执行两个可重复创建的表脚本：
+
+```sh
+mysql --default-character-set=utf8mb4 -u blog -p blog < database/tables/health_abnormalities.sql
+mysql --default-character-set=utf8mb4 -u blog -p blog < database/tables/health_measurements.sql
+```
+
+身体异常按正面或背面部位记录名称、说明、发现时间和可选恢复时间。健康指标按测量时间保存身高（cm）、体重（kg）及血压（mmHg），每次可记录一项或多项，血压需要同时录入收缩压和舒张压。所有时间使用录入者选择的当地时间。数据仅通过健康档案口令接口访问，编辑和删除校验记录版本。
 
 ## posts 表
 

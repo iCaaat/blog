@@ -2,7 +2,9 @@ package com.quzhijie.server.features.health.controller;
 
 import com.quzhijie.server.features.health.dto.MedicationRecord;
 import com.quzhijie.server.features.health.dto.MedicationDraft;
+import com.quzhijie.server.features.health.dto.HealthStatus;
 import com.quzhijie.server.features.health.service.HealthService;
+import com.quzhijie.server.features.health.service.HealthStatusService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
@@ -20,6 +22,44 @@ import java.util.UUID;
 @RequestMapping("/api/health")
 public class HealthController {
     private final HealthService health;
+    private final HealthStatusService status;
+
+    @GetMapping("/status")
+    public HealthStatus.Snapshot status() {
+        return status.snapshot();
+    }
+
+    @PutMapping("/abnormalities/{id}")
+    public HealthStatus.Abnormality saveAbnormality(@PathVariable UUID id,
+                                                    @Valid @RequestBody HealthStatus.AbnormalityDraft draft,
+                                                    HttpServletRequest request) {
+        requireWriteIntent(request);
+        return status.saveAbnormality(id.toString(), draft);
+    }
+
+    @DeleteMapping("/abnormalities/{id}")
+    public ResponseEntity<Void> deleteAbnormality(@PathVariable UUID id, @RequestParam @Min(1) int revision,
+                                                 HttpServletRequest request) {
+        requireWriteIntent(request);
+        status.deleteAbnormality(id.toString(), revision);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/measurements/{id}")
+    public HealthStatus.Measurement saveMeasurement(@PathVariable UUID id,
+                                                    @Valid @RequestBody HealthStatus.MeasurementDraft draft,
+                                                    HttpServletRequest request) {
+        requireWriteIntent(request);
+        return status.saveMeasurement(id.toString(), draft);
+    }
+
+    @DeleteMapping("/measurements/{id}")
+    public ResponseEntity<Void> deleteMeasurement(@PathVariable UUID id, @RequestParam @Min(1) int revision,
+                                                 HttpServletRequest request) {
+        requireWriteIntent(request);
+        status.deleteMeasurement(id.toString(), revision);
+        return ResponseEntity.noContent().build();
+    }
 
     @GetMapping("/medications")
     public List<MedicationRecord> medications() {

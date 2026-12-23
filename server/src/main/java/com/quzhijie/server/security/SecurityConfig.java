@@ -57,10 +57,12 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/diary", "/api/diary/*", "/api/diary/*/images/*").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/api/diary", "/api/diary/*", "/api/diary/*/images/*").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/diary/unlock").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/health/medications").permitAll()
-                        .requestMatchers(HttpMethod.HEAD, "/api/health/medications").permitAll()
-                        .requestMatchers(HttpMethod.PUT, "/api/health/medications/*").permitAll()
-                        .requestMatchers(HttpMethod.DELETE, "/api/health/medications/*").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/health/medications", "/api/health/status").permitAll()
+                        .requestMatchers(HttpMethod.HEAD, "/api/health/medications", "/api/health/status").permitAll()
+                        .requestMatchers(HttpMethod.PUT, "/api/health/medications/*", "/api/health/abnormalities/*",
+                                "/api/health/measurements/*").permitAll()
+                        .requestMatchers(HttpMethod.DELETE, "/api/health/medications/*", "/api/health/abnormalities/*",
+                                "/api/health/measurements/*").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/health/unlock").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/files/*/download", "/api/files/*/preview").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/api/files/*/download", "/api/files/*/preview").permitAll()

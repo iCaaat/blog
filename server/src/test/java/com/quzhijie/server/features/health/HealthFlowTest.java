@@ -29,9 +29,87 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Sql("/health-medications.sql")
 class HealthFlowTest {
     private static final String MEDICATIONS = "/api/health/medications";
+    private static final String STATUS = "/api/health/status";
     private static final String CODES = "/api/admin/passcodes/health";
     private static final String HEALTH_COOKIE = PasscodeScope.HEALTH.cookieName();
     private static final String DIARY_COOKIE = PasscodeScope.DIARY.cookieName();
+
+    @Test
+    void healthStatusRequiresItsOwnGrantAndSupportsRecordsWithRecoveryAndTimestamps(
+            @Autowired WebApplicationContext context) throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        var admin = user("writer").roles("ADMIN");
+        mvc.perform(get(STATUS)).andExpect(status().isUnauthorized());
+        mvc.perform(head(STATUS)).andExpect(status().isUnauthorized());
+        mvc.perform(post(CODES).with(admin).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"label\":\"Status test\",\"passcode\":\"status-fixture\"}"))
+                .andExpect(status().isNoContent());
+        Cookie health = mvc.perform(post("/api/health/unlock").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"passcode\":\"status-fixture\"}"))
+                .andExpect(status().isNoContent()).andReturn().getResponse().getCookie(HEALTH_COOKIE);
+        mvc.perform(get(STATUS).cookie(health)).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andExpect(jsonPath("$.abnormalities.length()").value(0))
+                .andExpect(jsonPath("$.measurements.length()").value(0));
+
+        String abnormality = "/api/health/abnormalities/11111111-1111-1111-1111-111111111111";
+        String measure = "/api/health/measurements/22222222-2222-2222-2222-222222222222";
+        String weightOnly = "/api/health/measurements/33333333-3333-3333-3333-333333333333";
+        String finding = """
+                {"region":"FRONT_RIGHT_EYE","title":"Test finding","description":"Fixture detail",
+                 "observedAt":"2026-12-22T09:20","resolvedAt":null,"revision":0}
+                """;
+        String readings = """
+                {"measuredAt":"2026-12-22T07:00","heightCm":170.5,"weightKg":65.25,
+                 "systolic":120,"diastolic":80,"revision":0}
+                """;
+        mvc.perform(put(abnormality).header("X-Blog-Health", "1").contentType(MediaType.APPLICATION_JSON)
+                .content(finding)).andExpect(status().isUnauthorized());
+        mvc.perform(put(abnormality).cookie(health).contentType(MediaType.APPLICATION_JSON)
+                .content(finding)).andExpect(status().isForbidden());
+        mvc.perform(put(abnormality).cookie(health).header("X-Blog-Health", "1")
+                .contentType(MediaType.APPLICATION_JSON).content(finding.replace("FRONT_RIGHT_EYE", "UNKNOWN")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put(abnormality).cookie(health).header("X-Blog-Health", "1")
+                .contentType(MediaType.APPLICATION_JSON).content(finding))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(1));
+        mvc.perform(put(abnormality).cookie(health).header("X-Blog-Health", "1")
+                .contentType(MediaType.APPLICATION_JSON).content(finding)).andExpect(status().isOk());
+        String recovered = finding.replace("\"resolvedAt\":null", "\"resolvedAt\":\"2026-12-22T18:30\"")
+                .replace("\"revision\":0", "\"revision\":1");
+        mvc.perform(put(abnormality).cookie(health).header("X-Blog-Health", "1")
+                .contentType(MediaType.APPLICATION_JSON).content(recovered))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.resolvedAt").value(startsWith("2026-12-22T18:30")))
+                .andExpect(jsonPath("$.revision").value(2));
+
+        mvc.perform(put(measure).cookie(health).header("X-Blog-Health", "1")
+                .contentType(MediaType.APPLICATION_JSON).content(readings.replace("\"diastolic\":80", "\"diastolic\":null")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put(measure).cookie(health).header("X-Blog-Health", "1")
+                .contentType(MediaType.APPLICATION_JSON).content(readings)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.heightCm").value(170.5));
+        mvc.perform(put(measure).cookie(health).header("X-Blog-Health", "1")
+                .contentType(MediaType.APPLICATION_JSON).content(readings)).andExpect(status().isOk());
+        mvc.perform(put(weightOnly).cookie(health).header("X-Blog-Health", "1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"measuredAt\":\"2026-12-22T19:45\",\"weightKg\":65.1,\"revision\":0}"))
+                .andExpect(status().isOk());
+        mvc.perform(get(STATUS).cookie(health)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.abnormalities.length()").value(1))
+                .andExpect(jsonPath("$.abnormalities[0].region").value("FRONT_RIGHT_EYE"))
+                .andExpect(jsonPath("$.measurements.length()").value(2))
+                .andExpect(jsonPath("$.measurements[0].measuredAt").value(startsWith("2026-12-22T19:45")))
+                .andExpect(jsonPath("$.measurements[1].systolic").value(120));
+        mvc.perform(delete(abnormality + "?revision=1").cookie(health).header("X-Blog-Health", "1"))
+                .andExpect(status().isConflict());
+        mvc.perform(delete(abnormality + "?revision=2").cookie(health).header("X-Blog-Health", "1"))
+                .andExpect(status().isNoContent());
+        mvc.perform(delete(measure + "?revision=1").cookie(health).header("X-Blog-Health", "1"))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(STATUS).cookie(health)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.abnormalities.length()").value(0))
+                .andExpect(jsonPath("$.measurements.length()").value(1));
+    }
 
     @Test
     void medicationHistoryRequiresAnIndependentHealthGrant(@Autowired WebApplicationContext context,
