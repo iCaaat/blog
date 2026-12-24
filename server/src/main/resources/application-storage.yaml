@@ -2,6 +2,7 @@ app:
   storage:
     root: ${BLOG_STORAGE_ROOT:./data/files}
     diary-root: ${BLOG_DIARY_STORAGE_ROOT:./data/diary-images}
+    health-root: ${BLOG_HEALTH_STORAGE_ROOT:./data/health-medicines}
     max-file-size: ${BLOG_MAX_FILE_SIZE:512MB}
     max-image-size: ${BLOG_MAX_IMAGE_SIZE:10MB}
 

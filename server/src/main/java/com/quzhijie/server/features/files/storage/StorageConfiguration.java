@@ -27,4 +27,18 @@ public class StorageConfiguration {
         }
         return new DiaryFileStorage(new LocalFileStorage(diary), legacy);
     }
+
+    @Bean
+    FileStorage healthFileStorage(@Value("${app.storage.health-root:./data/health-medicines}") String healthRoot,
+                                  @Value("${app.storage.diary-root:./data/diary-images}") String diaryRoot,
+                                  @Value("${app.storage.root}") String root) {
+        Path health = Path.of(healthRoot).toAbsolutePath().normalize();
+        for (String otherRoot : new String[]{root, diaryRoot}) {
+            Path other = Path.of(otherRoot).toAbsolutePath().normalize();
+            if (health.startsWith(other) || other.startsWith(health)) {
+                throw new IllegalArgumentException("药品附件需要独立的存储目录");
+            }
+        }
+        return new LocalFileStorage(health);
+    }
 }

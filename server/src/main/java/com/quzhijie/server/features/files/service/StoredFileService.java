@@ -27,6 +27,7 @@ import java.io.InputStream;
 import java.nio.file.NoSuchFileException;
 import java.util.UUID;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -42,17 +43,20 @@ public class StoredFileService {
     private final FileFolderService folders;
     private final FileStorage storage;
     private final FileStorage diaryStorage;
+    private final FileStorage healthStorage;
     private final long maxFileSize;
     private final long maxImageSize;
 
     public StoredFileService(StoredFileMapper files, FileFolderService folders, FileStorage storage,
                              @Qualifier("diaryFileStorage") FileStorage diaryStorage,
+                             @Qualifier("healthFileStorage") FileStorage healthStorage,
                              @Value("${app.storage.max-file-size}") String maxFileSize,
                              @Value("${app.storage.max-image-size}") String maxImageSize) {
         this.files = files;
         this.folders = folders;
         this.storage = storage;
         this.diaryStorage = diaryStorage;
+        this.healthStorage = healthStorage;
         this.maxFileSize = DataSize.parse(maxFileSize).toBytes();
         this.maxImageSize = DataSize.parse(maxImageSize).toBytes();
         if (this.maxFileSize < 1 || this.maxImageSize < 1) {
@@ -70,7 +74,8 @@ public class StoredFileService {
                 .isNull(folderId == null, StoredFile::getFolderId)
                 .eq(folderId != null, StoredFile::getFolderId, folderId)
                 .eq(purpose != null, StoredFile::getPurpose, purpose == null ? null : purpose.name())
-                .ne(purpose == null, StoredFile::getPurpose, FilePurpose.DIARY_IMAGE.name())
+                .notIn(purpose == null, StoredFile::getPurpose, List.of(FilePurpose.DIARY_IMAGE.name(),
+                        FilePurpose.HEALTH_MEDICINE_IMAGE.name(), FilePurpose.HEALTH_MEDICINE_LEAFLET.name()))
                 .orderByDesc(StoredFile::getCreatedAt, StoredFile::getId);
         if (StringUtils.hasText(search)) {
             String literal = search.strip().replace("!", "!!").replace("%", "!%").replace("_", "!_");
@@ -83,9 +88,11 @@ public class StoredFileService {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public StoredFile upload(String originalName, String folderId, FilePurpose purpose, long declaredSize,
                              InputStream input) {
-        boolean imageRequired = purpose == FilePurpose.ARTICLE_IMAGE || purpose == FilePurpose.DIARY_IMAGE;
-        if (purpose == FilePurpose.DIARY_IMAGE && folderId != null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "日记图片使用独立存储目录");
+        boolean imageRequired = purpose == FilePurpose.ARTICLE_IMAGE || purpose == FilePurpose.DIARY_IMAGE
+                || purpose == FilePurpose.HEALTH_MEDICINE_IMAGE;
+        boolean medicineLeaflet = purpose == FilePurpose.HEALTH_MEDICINE_LEAFLET;
+        if ((purpose == FilePurpose.DIARY_IMAGE || FilePurpose.isMedicineAttachment(purpose.name())) && folderId != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "该文件使用独立存储目录");
         }
         long limit = imageRequired ? Math.min(maxFileSize, maxImageSize) : maxFileSize;
         if (declaredSize <= 0) {
@@ -115,10 +122,19 @@ public class StoredFileService {
             if (imageRequired && imageType == null) {
                 throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "请选择有效的 PNG、JPEG 或 GIF 图片");
             }
+            String contentType = imageType == null ? file.getContentType() : imageType;
+            if (medicineLeaflet && imageType == null) {
+                try (var content = target.open(file.getStorageKey()).getInputStream()) {
+                    if (!java.util.Arrays.equals(content.readNBytes(5), "%PDF-".getBytes(java.nio.charset.StandardCharsets.US_ASCII))) {
+                        throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "说明书仅支持有效图片或 PDF");
+                    }
+                }
+                contentType = MediaType.APPLICATION_PDF_VALUE;
+            }
             int updated = files.update(Wrappers.<StoredFile>lambdaUpdate()
                     .eq(StoredFile::getId, file.getId()).eq(StoredFile::getState, UPLOADING)
                     .set(StoredFile::getSizeBytes, stored.size()).set(StoredFile::getSha256, stored.sha256())
-                    .set(StoredFile::getContentType, imageType == null ? file.getContentType() : imageType)
+                    .set(StoredFile::getContentType, contentType)
                     .set(StoredFile::getState, ACTIVE));
             if (updated != 1) throw new IllegalStateException("文件上传状态发生变化");
         } catch (FileStorage.SizeLimitExceededException failure) {
@@ -166,12 +182,15 @@ public class StoredFileService {
     }
 
     public StoredFile rename(String id, String name) {
+        requireOrdinaryManagement(find(id, false));
         files.update(activeUpdate(id).set(StoredFile::getOriginalName, FileName.requireValid(name)));
         return find(id, false);
     }
 
     public StoredFile move(String id, String folderId) {
-        if (FilePurpose.DIARY_IMAGE.name().equals(find(id, false).getPurpose()) && folderId != null) {
+        var file = find(id, false);
+        requireOrdinaryManagement(file);
+        if (FilePurpose.DIARY_IMAGE.name().equals(file.getPurpose()) && folderId != null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "日记图片使用独立存储目录");
         }
         folders.requireFolder(folderId);
@@ -180,7 +199,9 @@ public class StoredFileService {
     }
 
     public StoredFile setVisibility(String id, FileVisibility visibility) {
-        if (visibility == FileVisibility.PUBLIC && FilePurpose.DIARY_IMAGE.name().equals(find(id, false).getPurpose())) {
+        var file = find(id, false);
+        requireOrdinaryManagement(file);
+        if (visibility == FileVisibility.PUBLIC && FilePurpose.DIARY_IMAGE.name().equals(file.getPurpose())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "日记图片的公开状态由日记发布管理");
         }
         files.update(activeUpdate(id).set(StoredFile::getVisibility, visibility.name()));
@@ -210,10 +231,23 @@ public class StoredFileService {
     public void delete(String id) {
         StoredFile file = files.selectById(id);
         if (file == null) return;
+        requireOrdinaryManagement(file);
+        deleteFile(file);
+    }
+
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public void deleteMedicineAttachment(String id) {
+        StoredFile file = files.selectById(id);
+        if (file == null) return;
+        if (!FilePurpose.isMedicineAttachment(file.getPurpose())) throw notFound();
+        deleteFile(file);
+    }
+
+    private void deleteFile(StoredFile file) {
         if (UPLOADING.equals(file.getState())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "文件尚在上传");
         }
-        files.update(activeUpdate(id).set(StoredFile::getState, DELETING));
+        files.update(activeUpdate(file.getId()).set(StoredFile::getState, DELETING));
         removeContents(file);
     }
 
@@ -244,7 +278,14 @@ public class StoredFileService {
     }
 
     private FileStorage storageFor(StoredFile file) {
+        if (FilePurpose.isMedicineAttachment(file.getPurpose())) return healthStorage;
         return FilePurpose.DIARY_IMAGE.name().equals(file.getPurpose()) ? diaryStorage : storage;
+    }
+
+    private void requireOrdinaryManagement(StoredFile file) {
+        if (FilePurpose.isMedicineAttachment(file.getPurpose())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "请在药品管理中维护该附件");
+        }
     }
 
     private ResponseStatusException tooLarge() {

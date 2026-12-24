@@ -55,6 +55,12 @@ const router = createRouter({
           meta: { title: '写日记' },
         },
         {
+          path: 'health',
+          name: 'admin-health',
+          component: () => import('../features/health/AdminHealthView.vue'),
+          meta: { title: '健康档案管理' },
+        },
+        {
           path: 'passcodes',
           alias: 'diary-passcodes',
           name: 'admin-passcodes',

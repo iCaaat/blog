@@ -54,10 +54,11 @@ SHOW DATABASES;
 | 14 | `seed/02_diary_examples.sql` | 按需导入林间手记的五篇公开示例 |
 | 15 | `tables/diary_weather.sql` | 创建每日天气快照表，引用日记日期 |
 | 16 | `tables/access_passcodes.sql` | 创建按业务分类的访问口令表 |
-| 17 | `tables/health_medications.sql` | 创建健康档案药历表 |
-| 18 | `tables/health_abnormalities.sql` | 创建身体异常及恢复记录表 |
-| 19 | `tables/health_measurements.sql` | 创建健康指标测量记录表 |
-| 20 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
+| 17 | `tables/health_medicines.sql` | 创建药品目录 |
+| 18 | `tables/health_medications.sql` | 创建健康档案药历表 |
+| 19 | `tables/health_abnormalities.sql` | 创建身体异常及恢复记录表 |
+| 20 | `tables/health_measurements.sql` | 创建健康指标测量记录表 |
+| 21 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
 
 第 1、2 步由初始化账号执行。后续建表和校验使用 `blog`。为已有库增加文件功能时，按第 5、6 步依次执行。已有文件功能的数据库接入工具收藏时，直接执行第 7 步，需迁入前台示例时执行第 8 步。
 
@@ -144,15 +145,27 @@ mysql --default-character-set=utf8mb4 -u blog -p blog < database/migrations/03_a
 
 ## health_medications 表
 
-已有数据库启用健康档案前，先按上节升级统一口令表，再使用 `blog` 账号创建药历表。
+已有数据库启用健康档案前，先按上节升级统一口令表，再使用 `blog` 账号创建药品目录与药历表。
 
 ```sh
+mysql --default-character-set=utf8mb4 -u blog -p blog < database/tables/health_medicines.sql
 mysql --default-character-set=utf8mb4 -u blog -p blog < database/tables/health_medications.sql
 ```
 
 药历表初始为空。已创建旧版药历表的数据库，在启动新版后端前执行 [migrations/04_health_medication_logs.sql](migrations/04_health_medication_logs.sql)，保留旧记录并新增服药时间和记录版本。旧记录的时间为空，页面显示未记录时间。
 
 健康档案使用独立的 `HEALTH` 口令分类，在管理区「口令管理」中创建口令后可访问。通过口令验证即可在档案页新增、编辑和删除服药记录。每次服药单独存储，日期和分钟使用录入时选择的当地时间，列表按实际服药时间倒序查询。写入接口校验健康档案 Cookie、请求来源标头和记录版本。
+
+## health_medicines 药品目录
+
+已有药历表的数据库在发布新版后端前，按顺序执行：
+
+```sh
+mysql --default-character-set=utf8mb4 -u blog -p blog < database/tables/health_medicines.sql
+mysql --default-character-set=utf8mb4 -u blog -p blog < database/migrations/05_health_medicine_catalog.sql
+```
+
+管理员在健康档案管理页维护药品和附件。新增药历必须关联已启用的药品，药历仍保存当时的药名、剂量、频次和服药时间快照。旧药历的药品 ID 可以为空，编辑时可保留原名。停用药品后禁止新建该药品的服药记录，已有记录继续保留。图片与说明书引用私有文件 ID，独立存储配置为 `app.storage.health-root`（环境变量 `BLOG_HEALTH_STORAGE_ROOT`，开发默认 `./data/health-medicines`，服务器建议 `/opt/blog/data/health-medicines`）。普通文件列表排除这些附件，健康档案口令保护目录及附件访问。
 
 ## health_abnormalities 和 health_measurements 表
 

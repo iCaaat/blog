@@ -3,8 +3,15 @@ CREATE TABLE IF NOT EXISTS access_passcodes (
     passcode_hash VARCHAR(100) NOT NULL, validity_hours INT NOT NULL DEFAULT 72,
     session_version INT NOT NULL DEFAULT 0, created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS health_medicines (
+    id CHAR(36) PRIMARY KEY, name VARCHAR(200) NOT NULL, specification VARCHAR(160),
+    manufacturer VARCHAR(200), default_dosage VARCHAR(120), default_frequency VARCHAR(120), notes TEXT,
+    active BOOLEAN NOT NULL DEFAULT TRUE, image_file_id CHAR(36), leaflet_file_id CHAR(36),
+    revision INT NOT NULL DEFAULT 1
+);
 CREATE TABLE IF NOT EXISTS health_medications (
     id CHAR(36) PRIMARY KEY, medication_date DATE NOT NULL, medication_time TIME, medication_name VARCHAR(200) NOT NULL,
+    medicine_id CHAR(36) REFERENCES health_medicines(id),
     dosage VARCHAR(120), frequency VARCHAR(120), notes TEXT, revision INT NOT NULL DEFAULT 1,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

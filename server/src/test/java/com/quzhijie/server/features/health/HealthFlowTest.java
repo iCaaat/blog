@@ -140,6 +140,7 @@ class HealthFlowTest {
                         .content("{\"passcode\":\"diary-fixture\"}"))
                 .andExpect(status().isNoContent()).andReturn().getResponse().getCookie(DIARY_COOKIE);
         mvc.perform(get(MEDICATIONS).cookie(diary)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/health/medicines").cookie(diary)).andExpect(status().isUnauthorized());
         mvc.perform(get(MEDICATIONS).cookie(new Cookie(HEALTH_COOKIE, diary.getValue())))
                 .andExpect(status().isUnauthorized());
 
@@ -171,6 +172,11 @@ class HealthFlowTest {
                 .andExpect(jsonPath("$[0].medicationName").value("Fixture B"))
                 .andExpect(jsonPath("$[0].medicationTime").isEmpty())
                 .andExpect(jsonPath("$[1].notes").value("test note"));
+        mvc.perform(put(MEDICATIONS + "/22222222-2222-2222-2222-222222222222").cookie(health)
+                .header("X-Blog-Health", "1").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"medicationDate":"2026-12-16","medicationTime":"12:30","medicineId":null,"revision":1}
+                        """)).andExpect(status().isOk()).andExpect(jsonPath("$.medicationName").value("Fixture B"));
         mvc.perform(get(MEDICATIONS)).andExpect(status().isUnauthorized());
         mvc.perform(post(MEDICATIONS).cookie(health).contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isUnauthorized());
@@ -195,8 +201,20 @@ class HealthFlowTest {
         String first = MEDICATIONS + "/11111111-1111-1111-1111-111111111111";
         String second = MEDICATIONS + "/22222222-2222-2222-2222-222222222222";
         String third = MEDICATIONS + "/33333333-3333-3333-3333-333333333333";
+        String catalogPath = "/api/admin/health/medicines/44444444-4444-4444-4444-444444444444";
+        String medicine = """
+                {"name":"Fixture A","specification":"test spec","defaultDosage":"test dose",
+                 "defaultFrequency":"test frequency","active":true,"revision":0}
+                """;
+        mvc.perform(put(catalogPath).contentType(MediaType.APPLICATION_JSON).content(medicine))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(put(catalogPath).with(admin).contentType(MediaType.APPLICATION_JSON).content(medicine))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("Fixture A"));
+        mvc.perform(get("/api/health/medicines")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/health/medicines").cookie(health)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].defaultDosage").value("test dose"));
         String noon = """
-                {"medicationDate":"2026-12-22","medicationTime":"12:15","medicationName":"Fixture A",
+                {"medicationDate":"2026-12-22","medicationTime":"12:15","medicineId":"44444444-4444-4444-4444-444444444444",
                  "dosage":"test dose","frequency":"","notes":"test note","revision":0}
                 """;
         String evening = noon.replace("12:15", "19:40");
@@ -209,9 +227,13 @@ class HealthFlowTest {
                 .contentType(MediaType.APPLICATION_JSON).content(noon.replace("\"12:15\"", "null")))
                 .andExpect(status().isBadRequest());
         mvc.perform(put(first).cookie(health).header("X-Blog-Health", "1")
+                .contentType(MediaType.APPLICATION_JSON).content(noon.replace("\"44444444-4444-4444-4444-444444444444\"", "null")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put(first).cookie(health).header("X-Blog-Health", "1")
                 .contentType(MediaType.APPLICATION_JSON).content(noon))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.medicationTime").value(startsWith("12:15")))
+                .andExpect(jsonPath("$.medicationName").value("Fixture A"))
                 .andExpect(jsonPath("$.revision").value(1));
         // A retry of the same save must not add another dose.
         mvc.perform(put(first).cookie(health).header("X-Blog-Health", "1")
@@ -224,10 +246,21 @@ class HealthFlowTest {
                 .andExpect(jsonPath("$.length()").value(3))
                 .andExpect(jsonPath("$[0].medicationTime").value(startsWith("19:40")));
 
+        mvc.perform(put(catalogPath).with(admin).contentType(MediaType.APPLICATION_JSON)
+                .content(medicine.replace("Fixture A", "Renamed").replace("\"active\":true", "\"active\":false")
+                        .replace("\"revision\":0", "\"revision\":1")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.active").value(false));
+        mvc.perform(get("/api/health/medicines").cookie(health)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(put(MEDICATIONS + "/55555555-5555-5555-5555-555555555555").cookie(health)
+                .header("X-Blog-Health", "1").contentType(MediaType.APPLICATION_JSON).content(noon))
+                .andExpect(status().isBadRequest());
+
         String edited = noon.replace("12:15", "12:45").replace("\"revision\":0", "\"revision\":1");
         mvc.perform(put(first).cookie(health).header("X-Blog-Health", "1")
                 .contentType(MediaType.APPLICATION_JSON).content(edited))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(2));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(2))
+                .andExpect(jsonPath("$.medicationName").value("Fixture A"));
         mvc.perform(put(first).cookie(health).header("X-Blog-Health", "1")
                 .contentType(MediaType.APPLICATION_JSON).content(edited))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(2));

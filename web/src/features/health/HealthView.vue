@@ -1,15 +1,17 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowLeft, CalendarDays, Clock, HeartPulse, LockKeyhole, Pencil, Pill, Plus, RefreshCw, RotateCcw, Trash2 } from '@lucide/vue'
-import { ElButton, ElInput, ElMessage, ElMessageBox } from 'element-plus'
+import { ElButton, ElInput, ElMessage, ElMessageBox, ElOption, ElSelect } from 'element-plus'
 import 'element-plus/es/components/message/style/css'
 import 'element-plus/es/components/message-box/style/css'
 import { RouterLink } from 'vue-router'
-import { deleteMedication, listMedications, saveMedication, unlockHealth } from './healthApi.js'
+import { deleteMedication, listMedications, listMedicineChoices, medicineAttachmentUrl, saveMedication, unlockHealth } from './healthApi.js'
 import HealthStatusPanel from './HealthStatusPanel.vue'
 import { localDateTime, recordId } from './healthRecords.js'
 
 const medications = ref([])
+const medicineChoices = ref([])
+const catalogError = ref(false)
 const loading = ref(true)
 const authorized = ref(false)
 const locked = ref(false)
@@ -34,7 +36,14 @@ function localTime() {
 const timeText = record => record.medicationTime?.slice(0, 5) || '未记录时间'
 const todayRecords = computed(() => medications.value.filter(record => record.medicationDate === today.value))
 const latestToday = computed(() => todayRecords.value[0])
-const canSave = computed(() => Boolean(draft.value?.medicationName.trim()
+const medicineById = computed(() => new Map(medicineChoices.value.map(row => [row.id, row])))
+const selectedMedicine = computed(() => medicineById.value.get(draft.value?.medicineId))
+const historicalMedicine = computed(() => {
+  if (!draft.value?.revision || medicineById.value.has(draft.value.originalMedicineId)) return null
+  return { id: draft.value.originalMedicineId, name: draft.value.historicalName + '（历史记录）' }
+})
+const canSave = computed(() => Boolean(draft.value
+  && (selectedMedicine.value || (draft.value.revision && draft.value.medicineId === draft.value.originalMedicineId))
   && draft.value.medicationDate && draft.value.medicationTime))
 
 const days = computed(() => {
@@ -53,12 +62,23 @@ watch(reload, async (_, __, onCleanup) => {
   loading.value = true
   locked.value = false
   loadError.value = false
+  catalogError.value = false
   medications.value = []
+  medicineChoices.value = []
   try {
     const rows = await listMedications(controller.signal)
     if (!controller.signal.aborted) {
       medications.value = rows
       authorized.value = true
+    }
+    try {
+      const choices = await listMedicineChoices(controller.signal)
+      if (!controller.signal.aborted) medicineChoices.value = choices
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        if (error.status === 401) lockHealth()
+        else catalogError.value = true
+      }
     }
   } catch (error) {
     if (!controller.signal.aborted) {
@@ -108,6 +128,8 @@ async function unlock() {
 async function openEditor(record = null, repeat = false) {
   if (draft.value || loadingDraft.value) return
   const editing = record && !repeat
+  const linked = record?.medicineId && medicineById.value.has(record.medicineId) ? record.medicineId : ''
+  const originalMedicineId = editing ? (record.medicineId || 'legacy-record') : ''
   updateToday()
   draft.value = {
     id: editing ? record.id : recordId(),
@@ -116,7 +138,9 @@ async function openEditor(record = null, repeat = false) {
       medicationDate: record.medicationDate,
       medicationTime: record.medicationTime?.slice(0, 5) || '',
     } : localTime()),
-    medicationName: record?.medicationName || '',
+    medicineId: editing ? originalMedicineId : linked,
+    originalMedicineId,
+    historicalName: editing ? record.medicationName : '',
     dosage: record?.dosage || '',
     frequency: record?.frequency || '',
     notes: editing ? record.notes || '' : '',
@@ -125,6 +149,16 @@ async function openEditor(record = null, repeat = false) {
   await nextTick()
   editor.value?.scrollIntoView({ block: 'nearest' })
 }
+
+function chooseMedicine(id) {
+  const medicine = medicineById.value.get(id)
+  if (medicine && draft.value) {
+    draft.value.dosage = medicine.defaultDosage || ''
+    draft.value.frequency = medicine.defaultFrequency || ''
+  }
+}
+
+const medicineLabel = medicine => [medicine.name, medicine.specification, medicine.manufacturer].filter(Boolean).join(' · ')
 
 function useCurrentTime() {
   Object.assign(draft.value, localTime())
@@ -139,6 +173,7 @@ function closeEditor() {
 function lockHealth(expired = true) {
   medicationRequest?.abort()
   medications.value = []
+  medicineChoices.value = []
   authorized.value = false
   loading.value = false
   locked.value = true
@@ -161,9 +196,9 @@ async function save() {
   if (!canSave.value || loadingDraft.value) return
   loadingDraft.value = true
   formError.value = ''
-  const { id, ...data } = draft.value
+  const { id, originalMedicineId, historicalName, medicineId, ...data } = draft.value
   try {
-    await saveMedication(id, data)
+    await saveMedication(id, { ...data, medicineId: medicineId === 'legacy-record' ? null : medicineId })
     ElMessage.success(data.revision ? '服药记录已更新' : '已记录本次服药')
     closeEditor()
     updateToday()
@@ -272,9 +307,25 @@ async function remove(record) {
           <ElButton text :disabled="loadingDraft" @click="useCurrentTime"><Clock :size="16" />使用当前时间</ElButton>
         </header>
         <div class="form-grid">
-          <label class="full-field">药品名称
-            <ElInput v-model="draft.medicationName" placeholder="输入药品名称" maxlength="200" :disabled="loadingDraft" />
+          <label class="full-field">选择药品
+            <ElSelect v-model="draft.medicineId" filterable placeholder="搜索并选择已登记药品" :disabled="loadingDraft" @change="chooseMedicine">
+              <ElOption v-if="historicalMedicine" :label="historicalMedicine.name" :value="historicalMedicine.id" />
+              <ElOption v-for="medicine in medicineChoices" :key="medicine.id" :value="medicine.id" :label="medicineLabel(medicine)" />
+            </ElSelect>
           </label>
+          <p v-if="catalogError" class="full-field form-error">药品目录加载失败，请刷新药历后重试。</p>
+          <p v-else-if="!medicineChoices.length && !draft.revision" class="full-field catalog-notice">
+            药品目录暂无已启用的药品。<RouterLink class="text-link" :to="{ name: 'admin-health' }">前往药品管理</RouterLink>
+          </p>
+          <div v-if="selectedMedicine" class="full-field selected-medicine">
+            <img v-if="selectedMedicine.image" :src="medicineAttachmentUrl(selectedMedicine.id, 'image')" alt="药品图片" />
+            <div>
+              <strong>{{ selectedMedicine.name }}</strong>
+              <p v-if="selectedMedicine.specification || selectedMedicine.manufacturer">{{ [selectedMedicine.specification, selectedMedicine.manufacturer].filter(Boolean).join(' · ') }}</p>
+              <p v-if="selectedMedicine.notes">{{ selectedMedicine.notes }}</p>
+              <a v-if="selectedMedicine.leaflet" class="text-link" :href="medicineAttachmentUrl(selectedMedicine.id, 'leaflet')" target="_blank" rel="noopener">下载说明书</a>
+            </div>
+          </div>
           <label>服药日期
             <input v-model="draft.medicationDate" type="date" required :disabled="loadingDraft" />
           </label>
@@ -323,6 +374,8 @@ async function remove(record) {
                 <div v-if="record.frequency"><dt>频次</dt><dd>{{ record.frequency }}</dd></div>
               </dl>
               <p v-if="record.notes" class="medication-notes">{{ record.notes }}</p>
+              <a v-if="medicineById.get(record.medicineId)?.leaflet" class="text-link medicine-leaflet"
+                :href="medicineAttachmentUrl(record.medicineId, 'leaflet')" target="_blank" rel="noopener">说明书</a>
               <div class="record-actions">
                 <ElButton text :disabled="!!draft || loadingDraft" :aria-label="`再记一次 ${record.medicationName} ${timeText(record)}`"
                   @click="openEditor(record, true)"><RotateCcw :size="15" /> 再记一次</ElButton>
@@ -382,6 +435,12 @@ async function remove(record) {
 .form-grid input[type="date"], .form-grid input[type="time"] { width: 100%; min-width: 0; height: 38px; padding: 6px 10px; border: 1px solid var(--color-border); border-radius: 4px; background: var(--color-surface); color: var(--color-text); }
 .form-grid :deep(.el-input__wrapper) { min-height: 38px; }
 .form-error { font-size: 14px; color: var(--el-color-danger); }
+.catalog-notice { color: var(--color-muted); font-size: 13px; }
+.selected-medicine { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--color-border); background: var(--color-bg); border-radius: 7px; overflow-wrap: anywhere; }
+.selected-medicine img { width: 72px; height: 72px; flex: 0 0 auto; object-fit: contain; border-radius: 5px; }
+.selected-medicine div { min-width: 0; }
+.selected-medicine p { color: var(--color-muted); font-size: 13px; margin-top: 3px; white-space: pre-wrap; }
+.medicine-leaflet { margin-top: 7px; font-size: 13px; }
 .empty-state { display: grid; justify-items: center; text-align: center; padding: 64px 20px 72px; }
 .empty-state h3 { font-size: 19px; }
 .empty-state p { color: var(--color-muted); font-size: 14px; margin-top: 7px; }

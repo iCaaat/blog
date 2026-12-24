@@ -54,6 +54,7 @@ class FileManagementTest {
     static Path testStorage;
     static Path storage;
     static Path diaryStorage;
+    static Path healthStorage;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -67,12 +68,15 @@ class FileManagementTest {
     static void storageRoot(DynamicPropertyRegistry registry) {
         storage = testStorage.resolve("files");
         diaryStorage = testStorage.resolve("diary-images");
+        healthStorage = testStorage.resolve("health-medicines");
         registry.add("app.storage.root", () -> storage.toString());
         registry.add("app.storage.diary-root", () -> diaryStorage.toString());
+        registry.add("app.storage.health-root", () -> healthStorage.toString());
     }
 
     @BeforeEach
     void resetData() throws Exception {
+        jdbc.execute("DROP TABLE IF EXISTS health_medicines");
         jdbc.execute("DROP TABLE IF EXISTS file_icons");
         jdbc.execute("DROP TABLE IF EXISTS stored_files");
         jdbc.execute("DROP TABLE IF EXISTS file_folders");
@@ -97,13 +101,81 @@ class FileManagementTest {
                     file_id CHAR(36) PRIMARY KEY REFERENCES stored_files(id) ON DELETE CASCADE, png BLOB
                 )
                 """);
-        for (Path root : List.of(storage, diaryStorage)) {
+        jdbc.execute("""
+                CREATE TABLE health_medicines (
+                    id CHAR(36) PRIMARY KEY, name VARCHAR(200) NOT NULL, specification VARCHAR(160),
+                    manufacturer VARCHAR(200), default_dosage VARCHAR(120), default_frequency VARCHAR(120), notes TEXT,
+                    active BOOLEAN NOT NULL, image_file_id CHAR(36) REFERENCES stored_files(id),
+                    leaflet_file_id CHAR(36) REFERENCES stored_files(id), revision INT NOT NULL
+                )
+                """);
+        for (Path root : List.of(storage, diaryStorage, healthStorage)) {
             Files.createDirectories(root);
             try (var objects = Files.list(root)) {
                 for (Path object : objects.toList()) Files.delete(object);
             }
         }
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+    }
+
+    @Test
+    @org.springframework.test.context.jdbc.Sql("/diary-notes.sql")
+    void medicineAttachmentsArePrivateAndUseTheirOwnStorage() throws Exception {
+        var admin = user("writer").roles("ADMIN");
+        String id = "99999999-9999-9999-9999-999999999999";
+        String base = "/api/admin/health/medicines/" + id;
+        String publicImage = "/api/health/medicines/" + id + "/attachments/image";
+        String publicLeaflet = "/api/health/medicines/" + id + "/attachments/leaflet";
+        mvc.perform(put(base).with(admin).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Fixture medicine\",\"active\":true,\"revision\":0}"))
+                .andExpect(status().isOk());
+        var png = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB), "png", png);
+        byte[] image = png.toByteArray();
+        byte[] pdf = "%PDF-1.4\n%%EOF\n".getBytes(StandardCharsets.US_ASCII);
+        mvc.perform(multipart(base + "/attachments/image").file(new MockMultipartFile("file", "fake.png", "image/png", pdf))
+                .param("revision", "1").with(admin)).andExpect(status().isUnsupportedMediaType());
+        var imageResponse = mvc.perform(multipart(base + "/attachments/image")
+                .file(new MockMultipartFile("file", "medicine.png", "image/png", image))
+                .param("revision", "1").with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.image.name").value("medicine.png")).andExpect(jsonPath("$.revision").value(2)).andReturn();
+        String imageId = JsonPath.read(imageResponse.getResponse().getContentAsString(), "$.image.id");
+        String storageKey = jdbc.queryForObject("SELECT storage_key FROM stored_files WHERE id=?", String.class, imageId);
+        assertThat(healthStorage.resolve(storageKey)).exists();
+        assertThat(storage.resolve(storageKey)).doesNotExist();
+        mvc.perform(get(FILES).with(admin)).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+        mvc.perform(patch(FILES + "/" + imageId + "/visibility").with(admin).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"visibility\":\"PUBLIC\"}")).andExpect(status().isConflict());
+        mvc.perform(delete(FILES + "/" + imageId).with(admin)).andExpect(status().isConflict());
+        mvc.perform(get("/api/files/" + imageId + "/preview")).andExpect(status().isNotFound());
+        mvc.perform(get(publicImage)).andExpect(status().isUnauthorized());
+        mvc.perform(head(publicImage)).andExpect(status().isUnauthorized());
+
+        mvc.perform(post("/api/admin/passcodes/health").with(admin).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"label\":\"Fixture\",\"passcode\":\"attachment-fixture\"}")).andExpect(status().isNoContent());
+        var healthCookie = mvc.perform(post("/api/health/unlock").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"passcode\":\"attachment-fixture\"}")).andExpect(status().isNoContent())
+                .andReturn().getResponse().getCookie("blog_health_access");
+        mvc.perform(get(publicImage).cookie(healthCookie)).andExpect(status().isOk())
+                .andExpect(content().contentType("image/png")).andExpect(content().bytes(image));
+        mvc.perform(multipart(base + "/attachments/leaflet").file(new MockMultipartFile("file", "bad.pdf", "application/pdf", new byte[]{1, 2, 3}))
+                .param("revision", "2").with(admin)).andExpect(status().isUnsupportedMediaType());
+        var leafletResponse = mvc.perform(multipart(base + "/attachments/leaflet")
+                .file(new MockMultipartFile("file", "instructions.pdf", "application/pdf", pdf))
+                .param("revision", "2").with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.leaflet.contentType").value("application/pdf")).andExpect(jsonPath("$.revision").value(3)).andReturn();
+        String leafletId = JsonPath.read(leafletResponse.getResponse().getContentAsString(), "$.leaflet.id");
+        String leafletKey = jdbc.queryForObject("SELECT storage_key FROM stored_files WHERE id=?", String.class, leafletId);
+        mvc.perform(get(publicLeaflet)).andExpect(status().isUnauthorized());
+        mvc.perform(get(publicLeaflet).cookie(healthCookie)).andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("attachment")))
+                .andExpect(content().bytes(pdf));
+        mvc.perform(delete(base + "/attachments/leaflet").param("revision", "2").with(admin))
+                .andExpect(status().isConflict());
+        mvc.perform(delete(base + "/attachments/leaflet").param("revision", "3").with(admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.leaflet").isEmpty());
+        mvc.perform(get(publicLeaflet).cookie(healthCookie)).andExpect(status().isNotFound());
+        assertThat(healthStorage.resolve(leafletKey)).doesNotExist();
     }
 
     @Test

@@ -89,6 +89,9 @@ public class AdminFileController {
     public FileItem upload(@RequestPart MultipartFile file,
                            @RequestParam(required = false) UUID folderId,
                            @RequestParam(defaultValue = "GENERAL") FilePurpose purpose) {
+        if (FilePurpose.isMedicineAttachment(purpose.name())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请在药品管理中上传附件");
+        }
         try (var input = file.getInputStream()) {
             var uploaded = files.upload(file.getOriginalFilename(), folderId(folderId), purpose, file.getSize(), input);
             icons.get(uploaded);

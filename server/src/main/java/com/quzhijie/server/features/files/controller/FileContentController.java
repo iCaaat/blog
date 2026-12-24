@@ -3,6 +3,8 @@ package com.quzhijie.server.features.files.controller;
 import com.quzhijie.server.features.blog.service.ArticleImageService;
 import com.quzhijie.server.features.diary.service.DiaryService;
 import com.quzhijie.server.features.files.service.StoredFileService;
+import com.quzhijie.server.features.health.dto.MedicineCatalog;
+import com.quzhijie.server.features.health.service.MedicineCatalogService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
@@ -29,6 +31,23 @@ public class FileContentController {
     private final StoredFileService files;
     private final ArticleImageService articleImages;
     private final DiaryService diaries;
+    private final MedicineCatalogService medicines;
+
+    // The HEALTH passcode is checked in both SecurityConfig and the MVC interceptor.
+    @GetMapping("/api/health/medicines/{id}/attachments/{kind}")
+    public ResponseEntity<Resource> medicineAttachment(@PathVariable UUID id, @PathVariable String kind,
+            @RequestHeader(name = HttpHeaders.RANGE, required = false) String range) {
+        var attachment = MedicineCatalog.AttachmentKind.fromPath(kind);
+        return get(medicines.attachmentContent(id.toString(), attachment),
+                attachment == MedicineCatalog.AttachmentKind.IMAGE ? "preview" : "download", range);
+    }
+
+    @RequestMapping(path = "/api/health/medicines/{id}/attachments/{kind}", method = RequestMethod.HEAD)
+    public ResponseEntity<Void> medicineAttachmentHead(@PathVariable UUID id, @PathVariable String kind) {
+        var attachment = MedicineCatalog.AttachmentKind.fromPath(kind);
+        return head(medicines.attachmentContent(id.toString(), attachment),
+                attachment == MedicineCatalog.AttachmentKind.IMAGE ? "preview" : "download");
+    }
 
     @GetMapping("/api/diary/{date}/images/{id}")
     public ResponseEntity<Resource> diaryImage(@PathVariable LocalDate date, @PathVariable UUID id,

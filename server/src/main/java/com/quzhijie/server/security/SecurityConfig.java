@@ -1,6 +1,9 @@
 package com.quzhijie.server.security;
 
 import com.quzhijie.server.features.auth.mapper.AdminUserMapper;
+import com.quzhijie.server.features.passcodes.PasscodeScope;
+import com.quzhijie.server.features.passcodes.controller.PasscodeRequestAccess;
+import com.quzhijie.server.features.passcodes.service.AccessPasscodeService;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
@@ -9,6 +12,8 @@ import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationManager;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -18,6 +23,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 
 import java.util.List;
 
@@ -36,10 +42,13 @@ public class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, JwtTokenService tokens, AdminUserMapper users) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, JwtTokenService tokens, AdminUserMapper users,
+                                            AccessPasscodeService passcodes) throws Exception {
         var converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(
                 jwt -> List.of(new SimpleGrantedAuthority(jwt.getClaimAsString("role"))));
+        AuthorizationManager<RequestAuthorizationContext> healthMedicineAccess = (authentication, context) ->
+                new AuthorizationDecision(PasscodeRequestAccess.allowed(context.getRequest(), PasscodeScope.HEALTH, passcodes));
 
         return http
                 .csrf(AbstractHttpConfigurer::disable)
@@ -59,6 +68,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/diary/unlock").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/health/medications", "/api/health/status").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/api/health/medications", "/api/health/status").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/health/medicines", "/api/health/medicines/*/attachments/*")
+                                .access(healthMedicineAccess)
+                        .requestMatchers(HttpMethod.HEAD, "/api/health/medicines", "/api/health/medicines/*/attachments/*")
+                                .access(healthMedicineAccess)
                         .requestMatchers(HttpMethod.PUT, "/api/health/medications/*", "/api/health/abnormalities/*",
                                 "/api/health/measurements/*").permitAll()
                         .requestMatchers(HttpMethod.DELETE, "/api/health/medications/*", "/api/health/abnormalities/*",

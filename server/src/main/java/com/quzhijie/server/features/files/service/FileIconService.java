@@ -24,7 +24,8 @@ public class FileIconService {
     }
 
     public byte[] get(StoredFile file) {
-        if (FilePurpose.DIARY_IMAGE.name().equals(file.getPurpose()) || !supports(file.getOriginalName())) return null;
+        if (FilePurpose.DIARY_IMAGE.name().equals(file.getPurpose())
+                || FilePurpose.isMedicineAttachment(file.getPurpose()) || !supports(file.getOriginalName())) return null;
         try {
             var cached = icons.selectById(file.getId());
             if (cached != null) return cached.getPng();

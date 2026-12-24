@@ -1,7 +1,9 @@
-import { request } from '../../api/http.js'
+import { apiUrl, request } from '../../api/http.js'
 
 export const listMedications = signal => request('/health/medications', { signal, cache: 'no-store' })
 export const readHealthStatus = signal => request('/health/status', { signal, cache: 'no-store' })
+export const listMedicineChoices = signal => request('/health/medicines', { signal, cache: 'no-store' })
+export const medicineAttachmentUrl = (id, kind) => apiUrl(`/health/medicines/${encodeURIComponent(id)}/attachments/${kind}`)
 
 export const unlockHealth = passcode => request('/health/unlock', {
   method: 'POST',
