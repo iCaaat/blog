@@ -1,0 +1,23 @@
+# AI model settings before an administrator saves database configuration.
+spring:
+  ai:
+    model:
+      chat: ${BLOG_AI_CHAT_PROVIDER:none}
+      embedding: none
+      image: none
+      moderation: none
+      decision: none
+      audio:
+        speech: none
+        transcription: none
+    openai:
+      api-key: "${BLOG_AI_API_KEY:}"
+      base-url: "${BLOG_AI_BASE_URL:https://api.openai.com/v1}"
+      chat:
+        api: ${BLOG_AI_API_TYPE:chat-completions}
+        model: "${BLOG_AI_CHAT_MODEL:gpt-4o-mini}"
+      responses:
+        model: "${BLOG_AI_CHAT_MODEL:gpt-4o-mini}"
+app:
+  ai:
+    encryption-key: "${BLOG_AI_CONFIG_MASTER_KEY:}"

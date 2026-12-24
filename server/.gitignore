@@ -32,3 +32,6 @@ build/
 
 ### VS Code ###
 .vscode/
+
+# Private AI development configuration
+/application-ai-local.yaml

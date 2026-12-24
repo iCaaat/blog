@@ -1,4 +1,4 @@
-import { BookOpen, FileText, FolderOpen, HeartPulse, Library, NotebookPen } from '@lucide/vue'
+import { BookOpen, Brain, FileText, FolderOpen, HeartPulse, Library, NotebookPen } from '@lucide/vue'
 
 const images = `${import.meta.env.BASE_URL}images`
 
@@ -41,6 +41,13 @@ export const moduleGroups = [
         description: '按时间查看个人药历，需要访问口令。',
         icon: HeartPulse,
         to: { name: 'health' },
+      },
+      {
+        id: 'learning',
+        name: 'AI 学习',
+        description: '学习 Spring AI 的基础模型调用。',
+        icon: Brain,
+        to: { name: 'learning' },
       },
       {
         id: 'docs',

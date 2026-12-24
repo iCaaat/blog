@@ -7,6 +7,9 @@ spring:
       - optional:classpath:application-security.yaml
       - optional:classpath:application-redis.yaml
       - classpath:application-storage.yaml
+      - classpath:application-ai.yaml
+      - optional:file:./server/application-ai-local.yaml
+      - optional:file:./application-ai-local.yaml
 
 mybatis-plus:
   configuration:

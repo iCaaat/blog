@@ -9,7 +9,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
@@ -17,16 +19,25 @@ import static org.springframework.http.HttpHeaders.AUTHORIZATION;
 import static org.springframework.http.HttpHeaders.SET_COOKIE;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.allOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "app.jwt.secret=isolated-auth-test-signing-key-0d85c25a8d2e")
+@SpringBootTest(properties = {
+        "app.jwt.secret=isolated-auth-test-signing-key-0d85c25a8d2e", "spring.ai.model.chat=none",
+        "spring.datasource.url=jdbc:h2:mem:auth-security;MODE=MySQL;DB_CLOSE_DELAY=-1",
+        "spring.datasource.username=sa", "spring.datasource.password=",
+        "app.ai.encryption-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+})
+@Sql("/ai-settings-test.sql")
 class AuthSecurityTest {
     @Autowired
     private WebApplicationContext context;
@@ -39,6 +50,9 @@ class AuthSecurityTest {
 
     @MockitoBean
     private AdminUserMapper users;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @BeforeEach
     void accounts() {
@@ -110,5 +124,78 @@ class AuthSecurityTest {
                 .andExpect(status().isForbidden());
         mvc.perform(post("/api/auth/password").header(AUTHORIZATION, "Bearer " + access.getTokenValue()))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void learningRequiresAdminAndReportsDisabledModel() throws Exception {
+        var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        var admin = tokens.createAccessToken("test-admin", "ROLE_ADMIN", 0);
+        var editor = tokens.createAccessToken("test-editor", "ROLE_EDITOR", 0);
+        String path = "/api/admin/learning/chat";
+        String data = "{\"question\":\"Hello\"}";
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(data))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post(path).header(AUTHORIZATION, "Bearer " + editor.getTokenValue())
+                        .contentType(MediaType.APPLICATION_JSON).content(data))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(path).header(AUTHORIZATION, "Bearer " + admin.getTokenValue())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"question\":\" \"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(path).header(AUTHORIZATION, "Bearer " + admin.getTokenValue())
+                        .contentType(MediaType.APPLICATION_JSON).content(data))
+                .andExpect(status().isServiceUnavailable());
+        path = "/api/admin/learning/responses";
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(data))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post(path).header(AUTHORIZATION, "Bearer " + editor.getTokenValue())
+                        .contentType(MediaType.APPLICATION_JSON).content(data))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(path).header(AUTHORIZATION, "Bearer " + admin.getTokenValue())
+                        .contentType(MediaType.APPLICATION_JSON).content(data))
+                .andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    void aiConfigurationRequiresAdministratorAndDoesNotExposeKey() throws Exception {
+        var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        var admin = tokens.createAccessToken("test-admin", "ROLE_ADMIN", 0).getTokenValue();
+        var editor = tokens.createAccessToken("test-editor", "ROLE_EDITOR", 0).getTokenValue();
+        mvc.perform(get("/api/admin/ai/config")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/admin/ai/config").header(AUTHORIZATION, "Bearer " + editor))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/ai/config").header(AUTHORIZATION, "Bearer " + admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.apiKey").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.encryptedKey").doesNotHaveJsonPath());
+        mvc.perform(post("/api/admin/ai/test")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/admin/ai/test").header(AUTHORIZATION, "Bearer " + editor))
+                .andExpect(status().isForbidden());
+        String draft = """
+                {"enabled":false,"baseUrl":"https://example.test/v1","modelName":"test",
+                 "apiType":"RESPONSES","apiKey":"test-only-key","revision":0}
+                """;
+        mvc.perform(put("/api/admin/ai/config").contentType(MediaType.APPLICATION_JSON).content(draft))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(put("/api/admin/ai/config").header(AUTHORIZATION, "Bearer " + editor)
+                        .contentType(MediaType.APPLICATION_JSON).content(draft))
+                .andExpect(status().isForbidden());
+        mvc.perform(put("/api/admin/ai/config").header(AUTHORIZATION, "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(draft))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.revision").value(1))
+                .andExpect(jsonPath("$.keySource").value("DATABASE"))
+                .andExpect(jsonPath("$.apiKey").doesNotHaveJsonPath());
+        String encrypted = jdbc.queryForObject("SELECT encrypted_key FROM ai_settings WHERE id = 1", String.class);
+        assertNotNull(encrypted);
+        assertNotEquals("test-only-key", encrypted);
+        mvc.perform(get("/api/admin/ai/config").header(AUTHORIZATION, "Bearer " + admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.modelName").value("test"))
+                .andExpect(jsonPath("$.apiType").value("RESPONSES"));
+        mvc.perform(put("/api/admin/ai/config").header(AUTHORIZATION, "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(draft.replace("test-only-key", "")
+                                .replace("\"test\"", "\"updated\"").replace("\"revision\":0", "\"revision\":1")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(2));
+        org.junit.jupiter.api.Assertions.assertEquals(encrypted,
+                jdbc.queryForObject("SELECT encrypted_key FROM ai_settings WHERE id = 1", String.class));
     }
 }

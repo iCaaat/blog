@@ -56,6 +56,7 @@ SHOW DATABASES;
 | 16 | `tables/access_passcodes.sql` | 创建按业务分类的访问口令表 |
 | 17 | `tables/health_medicines.sql` | 创建药品目录 |
 | 18 | `tables/health_medications.sql` | 创建健康档案药历表 |
+| 19 | `tables/ai_settings.sql` | 创建 AI 模型配置表 |
 | 19 | `tables/health_abnormalities.sql` | 创建身体异常及恢复记录表 |
 | 20 | `tables/health_measurements.sql` | 创建健康指标测量记录表 |
 | 21 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
@@ -213,3 +214,28 @@ LIMIT 2;
 ## 执行注意事项
 
 MySQL DDL 隐式提交。若某一步失败，先检查已经创建的账号、数据库和表，再从未完成的步骤继续。不要直接删除或重建已存在的对象。
+
+## AI 配置管理
+
+旧数据库升级时只需新增配置表（重复执行安全）：
+
+```sh
+mysql --default-character-set=utf8mb4 -u blog -p blog < database/tables/ai_settings.sql
+```
+
+管理区 `/#/admin/ai` 使用该表保存一套运行配置。没有记录时使用后端的初始 Spring AI 配置。保存后，下一次请求读取最新配置。
+
+后端环境变量：
+
+| 变量 | 用途 | 默认值 |
+| --- | --- | --- |
+| `BLOG_AI_CONFIG_MASTER_KEY` | AES-256-GCM 加密主密钥（32 字节 Base64） | 空，页面无法新增或更换数据库 Key |
+| `BLOG_AI_CHAT_PROVIDER` | 初始启用状态，使用 `openai` 启用 | `none` |
+| `BLOG_AI_BASE_URL` | 初始兼容接口地址 | `https://api.openai.com/v1` |
+| `BLOG_AI_CHAT_MODEL` | 初始模型名称 | `gpt-4o-mini` |
+| `BLOG_AI_API_TYPE` | 初始接口类型 | `chat-completions`（或 `responses`） |
+| `BLOG_AI_API_KEY` | 未保存数据库 Key 时使用的 API Key | 空 |
+
+在 Linux 上可用 `openssl rand -base64 32` 生成主密钥，将结果写入后端服务的私有环境配置并重启一次。在 Windows PowerShell 7 中可运行 `[Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))` 生成。请单独备份主密钥，后续启动保持相同值，否则无法读取先前加密的 API Key。建议通过 HTTPS 或 SSH 隧道填写 Key。
+
+开发机可在 `server/application-ai-local.yaml` 保留私有覆盖配置（已由 Git 忽略，且不打包进 JAR）。也可以直接使用环境变量。运行中修改数据库配置无需重启，只有设置服务器加密主密钥等环境变量时需要重启。

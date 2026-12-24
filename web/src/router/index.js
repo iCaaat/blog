@@ -14,6 +14,12 @@ const router = createRouter({
     { path: '/posts/:slug', name: 'post', component: PostView, meta: { nav: 'posts' } },
     { path: '/hub', name: 'hub', component: HubView, meta: { nav: 'hub', title: '站点导航' } },
     {
+      path: '/learning',
+      name: 'learning',
+      component: () => import('../features/learning/LearningView.vue'),
+      meta: { nav: 'hub', title: 'AI 学习', requiresAdmin: true },
+    },
+    {
       path: '/diary',
       name: 'diary',
       component: () => import('../features/diary/DiaryView.vue'),
@@ -66,6 +72,12 @@ const router = createRouter({
           name: 'admin-passcodes',
           component: () => import('../features/passcodes/AdminPasscodesView.vue'),
           meta: { title: '口令管理' },
+        },
+        {
+          path: 'ai',
+          name: 'admin-ai',
+          component: () => import('../features/ai/AdminAiView.vue'),
+          meta: { title: 'AI 配置管理' },
         },
         {
           path: 'editor/:id?',
