@@ -4,7 +4,7 @@ import { Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, MapPin
 import { ElButton, ElDialog, ElInput, ElMessage, ElMessageBox, ElOption, ElSelect } from 'element-plus'
 import 'element-plus/es/components/dialog/style/css'
 import { clearWeather, saveWeather } from './diaryApi.js'
-import { describeCode, findCities, lookupWeather, preferredCity, rememberCity } from './diaryWeather.js'
+import { describeCode, findCities, lookupWeather, preferredCity, presetCities, rememberCity } from './diaryWeather.js'
 
 const props = defineProps({ date: String, today: String, day: Object, disabled: Boolean })
 const queued = defineModel('queued')
@@ -17,7 +17,9 @@ const editing = ref(false)
 const writing = ref(false)
 const fetching = ref(false)
 const searching = ref(false)
+const searchTerm = ref('')
 const cities = ref([])
+const cityOptions = computed(() => searchTerm.value.trim().length >= 2 ? cities.value : presetCities)
 const issue = ref('')
 const searchIssue = ref('')
 const form = ref({})
@@ -74,6 +76,7 @@ onBeforeUnmount(() => {
 
 function adjust() {
   searchIssue.value = ''
+  searchTerm.value = ''
   cities.value = []
   form.value = { ...snapshot.value }
   editing.value = true
@@ -82,6 +85,7 @@ function adjust() {
 function close() {
   cityRequest?.abort()
   searching.value = false
+  searchTerm.value = ''
   if (stored.value || queued.value) {
     forecastRequest?.abort()
     fetching.value = false
@@ -95,6 +99,7 @@ function close() {
 async function search(term) {
   cityRequest?.abort()
   searchIssue.value = ''
+  searchTerm.value = term
   cities.value = []
   searching.value = false
   if (term.trim().length < 2) return
@@ -110,14 +115,20 @@ async function search(term) {
   }
 }
 
-function chooseCity(id) {
-  const city = cities.value.find(item => item.latitude + ',' + item.longitude === id)
-  if (!city) return
+function selectCity(city) {
   place.value = locationOf(city)
   rememberCity(place.value)
+  searchTerm.value = ''
   form.value = {}
   preview.value = null
   query()
+}
+
+function chooseCity(id) {
+  const city = cityOptions.value.find(item => item.latitude + ',' + item.longitude === id)
+    || presetCities.find(item => item.latitude + ',' + item.longitude === id)
+  if (!city) return
+  selectCity(city)
 }
 
 function validTemperature(value) {
@@ -222,10 +233,15 @@ async function remove() {
         <div class="lookup">
           <ElSelect :model-value="place.city" aria-label="搜索城市" filterable remote :remote-method="search"
             :loading="searching" :disabled="writing" no-data-text="请输入至少两个字，或尝试拼音" @change="chooseCity">
-            <ElOption v-for="city in cities" :key="city.latitude + ',' + city.longitude" :value="city.latitude + ',' + city.longitude"
+            <ElOption v-for="city in cityOptions" :key="city.latitude + ',' + city.longitude" :value="city.latitude + ',' + city.longitude"
               :label="[city.city, city.region].filter(Boolean).join(' · ')" />
           </ElSelect>
           <ElButton :loading="fetching" :disabled="writing" @click="query">重新查询</ElButton>
+        </div>
+        <div class="preset-cities" role="group" aria-label="常用城市">
+          <button v-for="city in presetCities" :key="city.city" type="button"
+            class="city-chip" :aria-pressed="place.city === city.city" :disabled="writing"
+            @click="selectCity(city)">{{ city.city }}</button>
         </div>
         <p v-if="issue || searchIssue" role="alert">{{ searchIssue || issue }}</p>
         <p v-else>{{ date }} · 阅读页将显示城市、天气描述和气温。</p>
@@ -276,6 +292,25 @@ button.city {
 .weather-form label { gap: 5px; font-weight: 650; }
 .temps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .lookup :deep(.el-select) { min-width: 0; }
+.preset-cities { display: flex; flex-wrap: wrap; gap: 6px; margin-top: -6px; }
+.city-chip {
+  padding: 4px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition: color .15s ease, border-color .15s ease, background-color .15s ease;
+}
+.city-chip:hover:not(:disabled) { color: var(--color-accent); border-color: var(--color-accent); }
+.city-chip[aria-pressed='true'] {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  font-weight: 700;
+}
+.city-chip:disabled { opacity: .6; cursor: not-allowed; }
 .weather-form p { color: var(--color-muted); font-size: 13px; }
 .weather-form [role="alert"] { color: var(--el-color-danger); }
 .buttons { justify-content: flex-end; margin-top: 6px; gap: 6px; }

@@ -482,7 +482,7 @@ class FileManagementTest {
         mvc.perform(get(path).cookie(reader)).andExpect(status().isNotFound());
         String note = diary + "/notes/" + "f".repeat(32);
         String shortDraft = """
-                {"body":"![](diary-photo:%s)","revision":0,"publish":false}
+                {"body":"![海边](diary-photo:%s?style=polaroid)","revision":0,"publish":false}
                 """.formatted(image);
         mvc.perform(put(note).with(admin).contentType(MediaType.APPLICATION_JSON).content(shortDraft))
                 .andExpect(status().isOk());

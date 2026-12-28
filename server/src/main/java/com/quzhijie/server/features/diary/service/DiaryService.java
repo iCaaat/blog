@@ -36,7 +36,7 @@ import java.util.stream.Collectors;
 public class DiaryService {
     // Keep the two diary media tokens in sync with diaryMedia.js. Other text stays literal.
     private static final Pattern IMAGE = Pattern.compile(
-            "!\\[(?:[^\\[\\]\\\\\\r\\n]|\\\\[\\\\\\[\\]]){0,120}\\]\\(diary-(?:photo|sticker):([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\\)");
+            "!\\[(?:[^\\[\\]\\\\\\r\\n]|\\\\[\\\\\\[\\]]){0,120}\\]\\(diary-(?:photo|sticker):([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:\\?style=[a-z-]{1,20})?\\)");
     private final DiaryMapper mapper;
     private final DiaryNoteMapper notes;
     private final DiaryWeatherMapper weather;

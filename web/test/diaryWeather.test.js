@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { defaultCity, describeCode, findCities, lookupWeather } from '../src/features/diary/diaryWeather.js'
+import { defaultCity, describeCode, findCities, lookupWeather, presetCities } from '../src/features/diary/diaryWeather.js'
 
 const signal = new AbortController().signal
 const today = '2026-12-16'
@@ -57,4 +57,11 @@ test('Chinese geocoding keeps location names and distinguishes same-name cities'
     [{ city: '深圳', region: '广东省 · 中国', latitude: 22.54, longitude: 114.06 }])
   assert.equal(describeCode(63), '中雨')
   assert.equal(describeCode(95), '雷雨')
+})
+
+test('preset cities include the configured hometown and frequent stops', () => {
+  assert.deepEqual(presetCities.map(item => item.city), ['长沙', '深圳', '衡阳', '娄底', '醴陵'])
+  for (const city of presetCities) {
+    assert.ok(Number.isFinite(city.latitude) && Number.isFinite(city.longitude))
+  }
 })

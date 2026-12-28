@@ -109,6 +109,11 @@ img { display: block; width: 100%; }
 button:not(.el-button), input, select, textarea { font: inherit; color: inherit; }
 svg { flex-shrink: 0; }
 :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 4px; }
+.el-input__inner:focus-visible,
+.el-textarea__inner:focus-visible,
+.el-select__input:focus-visible {
+  outline: none;
+}
 
 .container { width: min(1152px, calc(100% - 80px)); margin-inline: auto; }
 

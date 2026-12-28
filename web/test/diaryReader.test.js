@@ -74,3 +74,14 @@ test('captions preserve brackets and backslashes across editing and preview', ()
   assert.deepEqual(diaryBlocks([reference]), [{ type: 'photo', id, caption }])
   assert.deepEqual([...diaryImageIds(reference)], [id])
 })
+
+test('photo style query preserves backward compatibility and ignores unknown styles', () => {
+  const id = 'abcde123-1234-1234-1234-123456789abc'
+  assert.equal(diaryMediaReference('photo', id, '海边', 'tape'), `![海边](diary-photo:${id})`)
+  const polaroid = diaryMediaReference('photo', id, '海边', 'polaroid')
+  assert.equal(polaroid, `![海边](diary-photo:${id}?style=polaroid)`)
+  assert.deepEqual(diaryBlocks([polaroid]), [{ type: 'photo', id, caption: '海边', style: 'polaroid' }])
+  assert.deepEqual([...diaryImageIds(polaroid)], [id])
+  const unknown = `![海边](diary-photo:${id}?style=mystery)`
+  assert.deepEqual(diaryBlocks([unknown]), [{ type: 'photo', id, caption: '海边' }])
+})

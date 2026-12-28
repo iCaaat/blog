@@ -1,4 +1,11 @@
 export const defaultCity = { city: '深圳', latitude: 22.5431, longitude: 114.0579 }
+export const presetCities = [
+  { city: '长沙', region: '湖南省 · 中国', latitude: 28.22821, longitude: 112.93881 },
+  { city: '深圳', region: '广东省 · 中国', latitude: 22.5431, longitude: 114.0579 },
+  { city: '衡阳', region: '湖南省 · 中国', latitude: 26.89324, longitude: 112.57195 },
+  { city: '娄底', region: '湖南省 · 中国', latitude: 27.72814, longitude: 112.00849 },
+  { city: '醴陵', region: '湖南省 · 中国', latitude: 27.64615, longitude: 113.49708 },
+]
 const preference = 'blog.diary.weatherCity'
 
 export function preferredCity() {

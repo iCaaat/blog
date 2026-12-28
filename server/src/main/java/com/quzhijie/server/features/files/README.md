@@ -11,7 +11,7 @@
 | `BLOG_STORAGE_ROOT` | `./data/files` | 文件内容目录 |
 | `BLOG_DIARY_STORAGE_ROOT` | `./data/diary-images` | 日记照片和表情包的独立目录 |
 | `BLOG_MAX_FILE_SIZE` | `512MB` | 普通文件上传上限 |
-| `BLOG_MAX_IMAGE_SIZE` | `10MB` | 文章图片上传及图片预览验证的大小上限 |
+| `BLOG_MAX_IMAGE_SIZE` | `20MB` | 文章图片上传及图片预览验证的大小上限 |
 | `BLOG_MAX_REQUEST_SIZE` | `520MB` | Multipart 请求总大小上限 |
 
 ## 管理接口

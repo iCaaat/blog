@@ -11,7 +11,7 @@ import java.util.Map;
 final class ImageType {
     private static final Map<String, String> FORMATS = Map.of(
             "png", "image/png", "jpeg", "image/jpeg", "gif", "image/gif");
-    private static final long MAX_PIXELS = 16_000_000;
+    private static final long MAX_PIXELS = 25_000_000;
 
     private ImageType() {
     }
