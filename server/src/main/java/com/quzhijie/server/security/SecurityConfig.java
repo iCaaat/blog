@@ -57,8 +57,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(authorize -> authorize
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/refresh").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/posts", "/api/posts/*", "/api/post-categories", "/actuator/health").permitAll()
-                        .requestMatchers(HttpMethod.HEAD, "/api/posts", "/api/posts/*", "/api/post-categories", "/actuator/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/posts", "/api/posts/*", "/api/post-categories", "/api/post-stats", "/actuator/health").permitAll()
+                        .requestMatchers(HttpMethod.HEAD, "/api/posts", "/api/posts/*", "/api/post-categories", "/api/post-stats", "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/posts/*/images/*").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/api/posts/*/images/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/resources", "/api/resources/*/icon").permitAll()

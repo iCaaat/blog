@@ -5,6 +5,7 @@ import { ElAlert, ElSkeleton } from 'element-plus'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { fetchPost } from '../../api/posts'
 import { apiUrl } from '../../api/http.js'
+import { currentBrandName } from '../../composables/useAppearance.js'
 import { renderArticle } from './markdown.js'
 
 const route = useRoute()
@@ -61,11 +62,11 @@ watch(() => route.params.slug, async (slug, _, onCleanup) => {
     const article = await fetchPost(slug, controller.signal)
     if (controller.signal.aborted) return
     post.value = article
-    document.title = `${article.title} · 山间来信`
+    document.title = `${article.title} · ${currentBrandName()}`
   } catch (error) {
     if (controller.signal.aborted) return
     errorMessage.value = error.status === 404 ? '文章未找到' : (error.message || '文章加载失败')
-    if (error.status === 404) document.title = '文章未找到 · 山间来信'
+    if (error.status === 404) document.title = `文章未找到 · ${currentBrandName()}`
   } finally {
     if (!controller.signal.aborted) loading.value = false
   }

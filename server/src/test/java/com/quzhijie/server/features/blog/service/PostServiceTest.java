@@ -2,6 +2,7 @@ package com.quzhijie.server.features.blog.service;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.quzhijie.server.features.blog.dto.PostStats;
 import com.quzhijie.server.features.blog.entity.Post;
 import com.quzhijie.server.features.blog.mapper.PostMapper;
 import org.junit.jupiter.api.Test;
@@ -42,5 +43,15 @@ class PostServiceTest {
 
         assertThat(result.getRecords()).containsExactly(post);
         verify(postMapper).selectPage(any(), any());
+    }
+
+    @Test
+    void countsPublishedTotalAndCurrentYearPosts() {
+        when(postMapper.selectCount(any())).thenReturn(12L, 4L);
+
+        PostStats stats = postService.publishedStats();
+
+        assertThat(stats.total()).isEqualTo(12L);
+        assertThat(stats.thisYear()).isEqualTo(4L);
     }
 }

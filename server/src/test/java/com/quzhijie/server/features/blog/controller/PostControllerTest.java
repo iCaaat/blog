@@ -1,6 +1,7 @@
 package com.quzhijie.server.features.blog.controller;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.quzhijie.server.features.blog.dto.PostStats;
 import com.quzhijie.server.features.blog.entity.Post;
 import com.quzhijie.server.features.blog.service.PostService;
 import org.junit.jupiter.api.Test;
@@ -32,6 +33,7 @@ class PostControllerTest {
         Post post = new Post();
         post.setSlug("first-post");
         post.setTitle("第一篇文章");
+        post.setBodyMarkdown("这是一段测试文章正文，".repeat(80));
         post.setStatus("published");
 
         Page<Post> page = new Page<>(1, 10);
@@ -42,7 +44,18 @@ class PostControllerTest {
         mockMvc().perform(get("/api/posts"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.records[0].slug").value("first-post"))
+                .andExpect(jsonPath("$.records[0].readingMinutes").value(3))
                 .andExpect(jsonPath("$.total").value(1));
+    }
+
+    @Test
+    void returnsPublishedPostStatistics() throws Exception {
+        when(postService.publishedStats()).thenReturn(new PostStats(24, 9));
+
+        mockMvc().perform(get("/api/post-stats"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(24))
+                .andExpect(jsonPath("$.thisYear").value(9));
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.quzhijie.server.features.blog.controller;
 
 import com.quzhijie.server.features.blog.dto.PostDetail;
 import com.quzhijie.server.features.blog.dto.PostPageResponse;
+import com.quzhijie.server.features.blog.dto.PostStats;
 import com.quzhijie.server.features.blog.service.PostService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -35,6 +36,11 @@ public class PostController {
     @GetMapping("/post-categories")
     public List<String> categories() {
         return postService.listPublishedCategories();
+    }
+
+    @GetMapping("/post-stats")
+    public PostStats stats() {
+        return postService.publishedStats();
     }
 
     @GetMapping("/posts/{slug}")

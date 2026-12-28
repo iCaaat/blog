@@ -5,6 +5,7 @@ import PostView from '../features/blog/PostView.vue'
 import HubView from '../features/hub/HubView.vue'
 import { adminSession } from '../features/admin/adminSession.js'
 import { adminDestination } from '../features/admin/adminDestination.js'
+import { currentBrandName } from '../composables/useAppearance.js'
 
 const router = createRouter({
   history: createWebHashHistory(import.meta.env.BASE_URL),
@@ -135,8 +136,13 @@ router.beforeEach(async (to, from) => {
 })
 
 router.afterEach((route) => {
+  if (route.meta.standaloneTitle) {
+    document.title = route.meta.standaloneTitle
+    return
+  }
+  const brand = currentBrandName()
   const title = route.name === 'post' ? '文章' : route.meta.title
-  document.title = title ? `${title} · 山间来信` : '山间来信'
+  document.title = title ? `${title} · ${brand}` : brand
 })
 
 export default router

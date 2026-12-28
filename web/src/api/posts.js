@@ -13,3 +13,7 @@ export function fetchPost(slug, signal) {
 export function fetchPostCategories(signal) {
   return request('/post-categories', { signal })
 }
+
+export function fetchPostStats(signal) {
+  return request('/post-stats', { signal })
+}
