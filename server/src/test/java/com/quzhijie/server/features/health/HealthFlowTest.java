@@ -109,6 +109,52 @@ class HealthFlowTest {
         mvc.perform(get(STATUS).cookie(health)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.abnormalities.length()").value(0))
                 .andExpect(jsonPath("$.measurements.length()").value(1));
+
+        String bothEyes = "/api/health/abnormalities/44444444-4444-4444-4444-444444444444";
+        String ent = "/api/health/abnormalities/55555555-5555-5555-5555-555555555555";
+        String wholeBody = "/api/health/abnormalities/66666666-6666-6666-6666-666666666666";
+        String tooLongDuration = "长".repeat(61);
+        mvc.perform(put(bothEyes).cookie(health).header("X-Blog-Health", "1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"region\":\"FRONT_EYES\",\"title\":\"双眼干涩\",\"duration\":\"" + tooLongDuration
+                        + "\",\"observedAt\":\"2026-12-23T08:00\",\"resolvedAt\":null,\"revision\":0}"))
+                .andExpect(status().isBadRequest());
+        String eyesPayload = """
+                {"region":"FRONT_EYES","title":"双眼干涩","description":"看屏久","duration":" 约 2 小时 ",
+                 "observedAt":"2026-12-23T08:00","resolvedAt":null,"revision":0}
+                """;
+        mvc.perform(put(bothEyes).cookie(health).header("X-Blog-Health", "1")
+                .contentType(MediaType.APPLICATION_JSON).content(eyesPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.region").value("FRONT_EYES"))
+                .andExpect(jsonPath("$.duration").value("约 2 小时"));
+        mvc.perform(put(bothEyes).cookie(health).header("X-Blog-Health", "1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(eyesPayload.replace("\"resolvedAt\":null", "\"resolvedAt\":\"2026-12-23T11:00\"")
+                        .replace("\"revision\":0", "\"revision\":1")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.duration").value("约 2 小时"))
+                .andExpect(jsonPath("$.resolvedAt").value(startsWith("2026-12-23T11:00")));
+        mvc.perform(put(ent).cookie(health).header("X-Blog-Health", "1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"region":"FRONT_ENT","title":"耳鼻喉不适","duration":"   ",
+                         "observedAt":"2026-12-23T09:00","resolvedAt":null,"revision":0}
+                        """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.region").value("FRONT_ENT"))
+                .andExpect(jsonPath("$.duration").isEmpty());
+        mvc.perform(put(wholeBody).cookie(health).header("X-Blog-Health", "1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"region":"GENERAL_WHOLE_BODY","title":"轻微乏力",
+                         "observedAt":"2026-12-23T10:00","resolvedAt":null,"revision":0}
+                        """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.region").value("GENERAL_WHOLE_BODY"))
+                .andExpect(jsonPath("$.duration").isEmpty());
+        mvc.perform(get(STATUS).cookie(health)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.abnormalities.length()").value(3));
     }
 
     @Test

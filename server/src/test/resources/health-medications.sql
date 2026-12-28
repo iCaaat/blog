@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS health_medications (
 );
 CREATE TABLE IF NOT EXISTS health_abnormalities (
     id CHAR(36) PRIMARY KEY, region VARCHAR(40) NOT NULL, title VARCHAR(100) NOT NULL,
-    description TEXT, observed_at TIMESTAMP NOT NULL, resolved_at TIMESTAMP,
+    description TEXT, duration VARCHAR(60), observed_at TIMESTAMP NOT NULL, resolved_at TIMESTAMP,
     revision INT NOT NULL DEFAULT 1, created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS health_measurements (

@@ -14,20 +14,30 @@ const callouts = new Map()
 const lines = ref([])
 let observer
 
-const groups = computed(() => {
+function groupRegions(list) {
   const grouped = []
-  for (const region of bodyRegions.filter(item => item.view === view.value)) {
+  for (const region of list) {
     const records = props.records.filter(record => record.region === region.id)
     for (const recovered of [false, true]) {
       const entries = records.filter(record => Boolean(record.resolvedAt) === recovered)
       if (entries.length) grouped.push({ ...region, recovered, entries, key: region.id + recovered })
     }
   }
-  return grouped.sort((a, b) => a.y - b.y)
-})
+  return grouped
+}
+
+const groups = computed(() =>
+  groupRegions(bodyRegions.filter(item => item.view === view.value)).sort((a, b) => a.y - b.y),
+)
+const generalGroups = computed(() =>
+  groupRegions(bodyRegions.filter(item => item.view === 'general')),
+)
 const left = computed(() => groups.value.filter(group => group.side === 'left'))
 const right = computed(() => groups.value.filter(group => group.side === 'right'))
 const viewCount = side => props.records.filter(row => row.region.startsWith(side.toUpperCase() + '_')).length
+const entryTooltip = entry => entry.title
+  + (entry.duration ? `（持续 ${entry.duration}）` : '')
+  + (entry.description ? `：${entry.description}` : '')
 
 function rememberCallout(key, element) {
   if (element) callouts.set(key, element)
@@ -82,10 +92,11 @@ onUnmounted(() => observer?.disconnect())
       <div v-for="(side, idx) in [left, right]" :key="idx" class="map-callouts" :class="idx ? 'right' : 'left'">
         <button v-for="group in side" :key="group.key" :ref="element => rememberCallout(group.key, element)"
           class="callout" :class="group.recovered ? 'recovered' : 'active'" type="button"
-          :title="group.entries.map(entry => entry.title + (entry.description ? '：' + entry.description : '')).join('；')"
+          :title="group.entries.map(entryTooltip).join('；')"
           @click="emit('select', group.entries[0].id)">
           <span class="callout-region">{{ group.label }} · {{ group.recovered ? '已恢复' : '异常' }}</span>
           <strong>{{ group.entries[0].title }}</strong>
+          <span v-if="group.entries[0].duration" class="callout-meta">持续 {{ group.entries[0].duration }}</span>
           <span v-if="group.entries[0].description" class="callout-detail">{{ group.entries[0].description }}</span>
           <small v-if="group.entries.length > 1">另有 {{ group.entries.length - 1 }} 条</small>
         </button>
@@ -101,7 +112,19 @@ onUnmounted(() => observer?.disconnect())
         </g>
       </svg>
     </div>
-    <p v-if="!groups.length" class="map-empty">{{ view === 'front' ? '正面' : '背面' }}暂无异常或恢复记录</p>
+    <div v-if="generalGroups.length" class="general-strip" aria-label="全身或其他部位异常">
+      <button v-for="group in generalGroups" :key="group.key"
+        class="callout" :class="group.recovered ? 'recovered' : 'active'" type="button"
+        :title="group.entries.map(entryTooltip).join('；')"
+        @click="emit('select', group.entries[0].id)">
+        <span class="callout-region">{{ group.label }} · {{ group.recovered ? '已恢复' : '异常' }}</span>
+        <strong>{{ group.entries[0].title }}</strong>
+        <span v-if="group.entries[0].duration" class="callout-meta">持续 {{ group.entries[0].duration }}</span>
+        <span v-if="group.entries[0].description" class="callout-detail">{{ group.entries[0].description }}</span>
+        <small v-if="group.entries.length > 1">另有 {{ group.entries.length - 1 }} 条</small>
+      </button>
+    </div>
+    <p v-if="!groups.length && !generalGroups.length" class="map-empty">{{ view === 'front' ? '正面' : '背面' }}暂无异常或恢复记录</p>
   </div>
 </template>
 
@@ -124,8 +147,10 @@ html[data-color-mode='dark'] .body-map { --condition-active: #f1a18c; --conditio
 .callout.recovered { color: var(--condition-recovered); }
 .callout-region { font-size: 11px; }
 .callout strong { color: var(--color-text); font-size: 13px; line-height: 1.4; }
+.callout-meta { font-size: 11px; color: var(--color-muted); }
 .callout-detail { font-size: 12px; color: var(--color-muted); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .callout small { font-size: 11px; color: var(--color-muted); }
+.general-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--color-border); }
 .body-figure { grid-area: 1 / 2; display: block; width: 100%; max-width: 212px; height: auto; aspect-ratio: 610 / 1225; justify-self: center; overflow: hidden; }
 .body-figure image { opacity: .88; }
 .map-connectors { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 1; }
@@ -135,7 +160,8 @@ html[data-color-mode='dark'] .body-map { --condition-active: #f1a18c; --conditio
   .map-stage { grid-template-columns: minmax(0, 1fr) 116px minmax(0, 1fr); gap: 8px; padding: 10px 0; min-height: 280px; }
   .callout { padding: 5px; }
   .callout strong { font-size: 12px; }
-  .callout-detail, .callout-region { font-size: 11px; }
+  .callout-detail, .callout-region, .callout-meta { font-size: 11px; }
+  .general-strip { grid-template-columns: 1fr; }
 }
 @media (max-width: 360px) {
   .map-stage { grid-template-columns: minmax(0, 1fr) 96px minmax(0, 1fr); gap: 6px; }

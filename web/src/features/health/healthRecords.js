@@ -22,13 +22,20 @@ export const bodyImageViews = {
 
 const front = [
   ['HEAD', '头部', 326, 63, 'left'], ['LEFT_EYE', '左眼', 350, 103, 'right'],
-  ['RIGHT_EYE', '右眼', 303, 103, 'left'], ['FACE', '面部', 326, 137, 'right'],
-  ['NECK', '颈部', 326, 198, 'left'], ['CHEST', '胸部', 326, 315, 'right'],
-  ['ABDOMEN', '腹部', 326, 476, 'left'], ['PELVIS', '骨盆', 326, 592, 'right'],
-  ['LEFT_ARM', '左臂', 513, 475, 'right'], ['RIGHT_ARM', '右臂', 136, 475, 'left'],
-  ['LEFT_HAND', '左手', 572, 665, 'right'], ['RIGHT_HAND', '右手', 75, 665, 'left'],
-  ['LEFT_LEG', '左腿', 377, 865, 'right'], ['RIGHT_LEG', '右腿', 270, 865, 'left'],
-  ['LEFT_FOOT', '左脚', 383, 1180, 'right'], ['RIGHT_FOOT', '右脚', 264, 1180, 'left'],
+  ['RIGHT_EYE', '右眼', 303, 103, 'left'], ['EYES', '双眼', 326, 103, 'left'],
+  ['LEFT_EAR', '左耳', 377, 115, 'right'], ['RIGHT_EAR', '右耳', 275, 115, 'left'],
+  ['EARS', '双耳', 326, 115, 'right'], ['NOSE', '鼻子', 326, 122, 'left'],
+  ['FACE', '面部', 326, 137, 'right'], ['MOUTH', '口腔', 326, 148, 'left'],
+  ['ENT', '耳鼻喉', 326, 164, 'right'], ['THROAT', '咽喉', 326, 184, 'right'],
+  ['NECK', '颈部', 326, 198, 'left'], ['LEFT_SHOULDER', '左肩', 434, 258, 'right'],
+  ['RIGHT_SHOULDER', '右肩', 218, 258, 'left'], ['CHEST', '胸部', 326, 315, 'right'],
+  ['STOMACH', '胃部', 326, 414, 'right'], ['ABDOMEN', '腹部', 326, 476, 'left'],
+  ['PELVIS', '骨盆', 326, 592, 'right'], ['LEFT_ARM', '左臂', 513, 475, 'right'],
+  ['RIGHT_ARM', '右臂', 136, 475, 'left'], ['LEFT_HAND', '左手', 572, 665, 'right'],
+  ['RIGHT_HAND', '右手', 75, 665, 'left'], ['LEFT_LEG', '左腿', 377, 865, 'right'],
+  ['RIGHT_LEG', '右腿', 270, 865, 'left'], ['LEFT_KNEE', '左膝', 374, 836, 'right'],
+  ['RIGHT_KNEE', '右膝', 278, 836, 'left'], ['LEFT_FOOT', '左脚', 383, 1180, 'right'],
+  ['RIGHT_FOOT', '右脚', 264, 1180, 'left'],
 ]
 const back = [
   ['HEAD', '后脑', 923, 76, 'left'], ['NECK', '后颈', 923, 195, 'right'],
@@ -39,9 +46,20 @@ const back = [
   ['RIGHT_LEG', '右腿', 977, 865, 'right'], ['LEFT_FOOT', '左脚', 857, 1180, 'left'],
   ['RIGHT_FOOT', '右脚', 978, 1180, 'right'],
 ]
+const general = [
+  ['WHOLE_BODY', '全身'],
+]
 
 const regions = (view, entries) => entries.map(([id, label, x, y, side]) => ({
   id: `${view.toUpperCase()}_${id}`, label, x, y, side, view,
 }))
-export const bodyRegions = [...regions('front', front), ...regions('back', back)]
+const generalRegions = general.map(([id, label]) => ({
+  id: `GENERAL_${id}`, label, view: 'general',
+}))
+export const bodyRegions = [...regions('front', front), ...regions('back', back), ...generalRegions]
 export const regionLabel = id => bodyRegions.find(region => region.id === id)?.label || id
+export const regionDisplayText = id => {
+  if (id.startsWith('FRONT_')) return `正面 · ${regionLabel(id)}`
+  if (id.startsWith('BACK_')) return `背面 · ${regionLabel(id)}`
+  return regionLabel(id)
+}

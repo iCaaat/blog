@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS blog.health_abnormalities (
     region VARCHAR(40) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     title VARCHAR(100) NOT NULL,
     description TEXT,
+    duration VARCHAR(60) NULL COMMENT '持续时间（选填）',
     observed_at DATETIME NOT NULL,
     resolved_at DATETIME NULL,
     revision INT NOT NULL DEFAULT 1,

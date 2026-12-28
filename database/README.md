@@ -177,7 +177,13 @@ mysql --default-character-set=utf8mb4 -u blog -p blog < database/tables/health_a
 mysql --default-character-set=utf8mb4 -u blog -p blog < database/tables/health_measurements.sql
 ```
 
-身体异常按正面或背面部位记录名称、说明、发现时间和可选恢复时间。健康指标按测量时间保存身高（cm）、体重（kg）及血压（mmHg），每次可记录一项或多项，血压需要同时录入收缩压和舒张压。所有时间使用录入者选择的当地时间。数据仅通过健康档案口令接口访问，编辑和删除校验记录版本。
+已有 `health_abnormalities` 表的数据库在部署支持「持续时间」的新版后端前，以 `blog` 账号执行可重复运行的增量升级脚本（旧记录的 `duration` 默认为空；扩展部位沿用现有 `region VARCHAR(40)` 列，无需改列宽）：
+
+```sh
+mysql --default-character-set=utf8mb4 -u blog -p blog < database/migrations/06_health_abnormality_duration.sql
+```
+
+身体异常按正面、背面或全身部位记录名称、说明、可选持续时间（最多 60 字）、发现时间和可选恢复时间。健康指标按测量时间保存身高（cm）、体重（kg）及血压（mmHg），每次可记录一项或多项，血压需要同时录入收缩压和舒张压。所有时间使用录入者选择的当地时间。数据仅通过健康档案口令接口访问，编辑和删除校验记录版本。
 
 ## posts 表
 

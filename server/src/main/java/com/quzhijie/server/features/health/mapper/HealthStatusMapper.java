@@ -7,7 +7,7 @@ import java.util.List;
 
 @Mapper
 public interface HealthStatusMapper {
-    String ABNORMALITY_COLUMNS = "id, region, title, description, observed_at, resolved_at, revision";
+    String ABNORMALITY_COLUMNS = "id, region, title, description, duration, observed_at, resolved_at, revision";
     String MEASUREMENT_COLUMNS = "id, measured_at, height_cm, weight_kg, systolic, diastolic, revision";
 
     @Select("SELECT " + ABNORMALITY_COLUMNS + " FROM health_abnormalities ORDER BY observed_at DESC, created_at DESC, id")
@@ -17,14 +17,14 @@ public interface HealthStatusMapper {
     HealthStatus.Abnormality abnormality(String id);
 
     @Insert("""
-            INSERT INTO health_abnormalities (id, region, title, description, observed_at, resolved_at, revision)
-            VALUES (#{id}, #{region}, #{title}, #{description}, #{observedAt}, #{resolvedAt}, #{revision})
+            INSERT INTO health_abnormalities (id, region, title, description, duration, observed_at, resolved_at, revision)
+            VALUES (#{id}, #{region}, #{title}, #{description}, #{duration}, #{observedAt}, #{resolvedAt}, #{revision})
             """)
     void insertAbnormality(HealthStatus.Abnormality record);
 
     @Update("""
             UPDATE health_abnormalities SET region = #{entry.region}, title = #{entry.title},
-                description = #{entry.description}, observed_at = #{entry.observedAt},
+                description = #{entry.description}, duration = #{entry.duration}, observed_at = #{entry.observedAt},
                 resolved_at = #{entry.resolvedAt}, revision = #{entry.revision}
             WHERE id = #{entry.id} AND revision = #{revision}
             """)

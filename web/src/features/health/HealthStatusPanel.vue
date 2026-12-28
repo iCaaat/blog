@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { Activity, CheckCircle2, Clock, Pencil, Plus, RefreshCw, Ruler, Scale, Trash2 } from '@lucide/vue'
 import { ElButton, ElInput, ElMessage, ElMessageBox } from 'element-plus'
 import BodyStatusMap from './BodyStatusMap.vue'
-import { bodyRegions, dateTimeText, localDateTime, recordId, regionLabel } from './healthRecords.js'
+import { bodyRegions, dateTimeText, localDateTime, recordId, regionDisplayText } from './healthRecords.js'
 import { deleteAbnormality, deleteMeasurement, readHealthStatus, saveAbnormality, saveMeasurement } from './healthApi.js'
 
 const emit = defineEmits(['unauthorized'])
@@ -26,6 +26,7 @@ const editing = computed(() => Boolean(abnormalityDraft.value || measurementDraf
 const disabled = computed(() => pending.value || editing.value)
 const frontRegions = bodyRegions.filter(region => region.view === 'front')
 const backRegions = bodyRegions.filter(region => region.view === 'back')
+const generalRegions = bodyRegions.filter(region => region.view === 'general')
 
 const numberText = value => value == null ? '—' : String(Number(value))
 const latestHeight = computed(() => measurements.value.find(record => record.heightCm != null))
@@ -75,6 +76,7 @@ async function openAbnormality(record = null) {
   abnormalityDraft.value = {
     id: record?.id || recordId(), revision: record?.revision || 0,
     region: record?.region || '', title: record?.title || '', description: record?.description || '',
+    duration: record?.duration || '',
     observedAt: record ? record.observedAt.slice(0, 16) : localDateTime(),
     state: record?.resolvedAt ? 'recovered' : 'active',
     resolvedAt: record?.resolvedAt?.slice(0, 16) || '',
@@ -144,7 +146,11 @@ function submitAbnormality() {
     formError.value = '请选择不早于发现时间的恢复时间。'
     return
   }
-  mutate(() => saveAbnormality(id, { ...data, resolvedAt }), '身体情况已保存')
+  mutate(() => saveAbnormality(id, {
+    ...data,
+    duration: data.duration?.trim() || null,
+    resolvedAt,
+  }), '身体情况已保存')
 }
 
 const nullableNumber = value => value === '' || value == null ? null : Number(value)
@@ -212,17 +218,19 @@ async function showRecord(id) {
                 <option value="" disabled>请选择部位</option>
                 <optgroup label="正面"><option v-for="region in frontRegions" :key="region.id" :value="region.id">{{ region.label }}</option></optgroup>
                 <optgroup label="背面"><option v-for="region in backRegions" :key="region.id" :value="region.id">{{ region.label }}</option></optgroup>
+                <optgroup label="全身 / 其他"><option v-for="region in generalRegions" :key="region.id" :value="region.id">{{ region.label }}</option></optgroup>
               </select>
             </label>
             <label>发现时间 <input v-model="abnormalityDraft.observedAt" type="datetime-local" required :disabled="pending" /></label>
             <label class="wide">异常名称 <ElInput v-model="abnormalityDraft.title" maxlength="100" placeholder="简要记录异常情况" :disabled="pending" /></label>
             <label class="wide">说明（选填） <ElInput v-model="abnormalityDraft.description" type="textarea" :rows="3" maxlength="2000" :disabled="pending" /></label>
+            <label>持续时间（选填） <ElInput v-model="abnormalityDraft.duration" maxlength="60" placeholder="如：30 分钟、2 小时、3 天" :disabled="pending" /></label>
             <label>状态
               <select v-model="abnormalityDraft.state" :disabled="pending" @change="changeState">
                 <option value="active">当前异常</option><option value="recovered">已恢复</option>
               </select>
             </label>
-            <label v-if="abnormalityDraft.state === 'recovered'">恢复时间
+            <label v-if="abnormalityDraft.state === 'recovered'" class="wide">恢复时间
               <input v-model="abnormalityDraft.resolvedAt" type="datetime-local" required :disabled="pending" />
             </label>
           </div>
@@ -240,8 +248,8 @@ async function showRecord(id) {
           <p v-if="!abnormalities.length" class="history-empty">暂无异常记录</p>
           <article v-for="record in abnormalities" :id="'abnormality-' + record.id" :key="record.id" class="history-card">
             <header><strong>{{ record.title }}</strong><span class="condition-badge" :class="record.resolvedAt ? 'recovered' : 'active'">{{ record.resolvedAt ? '已恢复' : '当前异常' }}</span></header>
-            <p class="record-meta">{{ record.region.startsWith('FRONT_') ? '正面' : '背面' }} · {{ regionLabel(record.region) }}
-              · 发现 <time :datetime="record.observedAt">{{ dateTimeText(record.observedAt) }}</time></p>
+            <p class="record-meta">{{ regionDisplayText(record.region) }}
+              · 发现 <time :datetime="record.observedAt">{{ dateTimeText(record.observedAt) }}</time><template v-if="record.duration"> · 持续 {{ record.duration }}</template></p>
             <p v-if="record.resolvedAt" class="record-meta">恢复 <time :datetime="record.resolvedAt">{{ dateTimeText(record.resolvedAt) }}</time></p>
             <p v-if="record.description" class="description">{{ record.description }}</p>
             <div class="record-actions">

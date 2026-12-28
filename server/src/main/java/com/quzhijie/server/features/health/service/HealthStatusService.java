@@ -29,8 +29,10 @@ public class HealthStatusService {
         }
         String description = draft.description() == null || draft.description().isBlank()
                 ? null : draft.description().strip();
+        String duration = draft.duration() == null || draft.duration().isBlank()
+                ? null : draft.duration().strip();
         var entry = new HealthStatus.Abnormality(id, draft.region(), draft.title().strip(), description,
-                observed, resolved, draft.revision() + 1);
+                duration, observed, resolved, draft.revision() + 1);
         if (draft.revision() == 0) {
             try {
                 records.insertAbnormality(entry);
