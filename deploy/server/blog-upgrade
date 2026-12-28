@@ -1,0 +1,237 @@
+#!/usr/bin/env bash
+# Blog 自动化升级与回滚脚本
+# 安装位置：/usr/local/sbin/blog-upgrade
+# 用法：
+#   sudo blog-upgrade <staging_dir>
+#   sudo blog-upgrade --rollback /opt/blog/rollback/<snapshot_dir>
+set -euo pipefail
+
+BACKEND_DIR="/opt/blog/backend"
+FRONTEND_DIR="/opt/blog/frontend"
+ROLLBACK_ROOT="/opt/blog/rollback"
+LOCK_FILE="$ROLLBACK_ROOT/.release.lock"
+ENV_FILE="/etc/blog/backend.env"
+SERVICE="blog-backend"
+RESTART_BIN="/usr/local/sbin/blog-restart"
+HEALTH_URL="http://127.0.0.1:8082/actuator/health"
+WEB_INDEX_URL="http://127.0.0.1/index.html"
+WEB_API_URL="http://127.0.0.1/api/posts?size=1"
+
+[[ ${EUID} -eq 0 ]] || exec sudo -- "$0" "$@"
+
+mkdir -p "$ROLLBACK_ROOT"
+exec 9>"$LOCK_FILE"
+flock -n 9 || {
+    echo "[错误] 已有其他升级或回滚任务正在执行（锁文件：$LOCK_FILE）" >&2
+    exit 1
+}
+
+read_env_value() {
+    local file="$1"
+    local key="$2"
+    local default_val="${3:-}"
+    python3 - "$file" "$key" "$default_val" <<'PY'
+import sys
+path, target_key, default_val = sys.argv[1], sys.argv[2], sys.argv[3]
+value = default_val
+try:
+    with open(path, 'r', encoding='utf-8') as f:
+        for raw in f:
+            line = raw.strip()
+            if not line or line.startswith('#') or '=' not in line:
+                continue
+            k, v = line.split('=', 1)
+            if k.strip() == target_key:
+                v = v.strip()
+                if len(v) >= 2 and v[0] == v[-1] and v[0] in ('"', "'"):
+                    v = v[1:-1]
+                value = v
+                break
+except FileNotFoundError:
+    pass
+print(value, end='')
+PY
+}
+
+swap_frontend_dir() {
+    local target_new="$1"
+    chown -R root:root "$target_new"
+    chmod -R a+rX "$target_new"
+    rm -rf "$FRONTEND_DIR/dist.old"
+    if [[ -d "$FRONTEND_DIR/dist" ]]; then
+        mv "$FRONTEND_DIR/dist" "$FRONTEND_DIR/dist.old"
+    fi
+    mv "$target_new" "$FRONTEND_DIR/dist"
+    rm -rf "$FRONTEND_DIR/dist.old"
+}
+
+smoke_check() {
+    echo "[验收] 检查服务状态与接口..."
+    systemctl is-active --quiet "$SERVICE"
+    curl -fsS --noproxy '*' --max-time 5 "$HEALTH_URL" |
+        python3 -c 'import json, sys; sys.exit(json.load(sys.stdin).get("status") != "UP")'
+    curl -fsS --noproxy '*' --max-time 5 "$WEB_INDEX_URL" >/dev/null
+    curl -fsS --noproxy '*' --max-time 5 "$WEB_API_URL" >/dev/null
+    echo "[验收] 通过（systemd active / health UP / index.html 200 / api/posts 200）"
+}
+
+do_rollback() {
+    local target="${1:-}"
+    if [[ -z "$target" ]]; then
+        echo "[错误] 请指定回滚目录，例如：sudo blog-upgrade --rollback /opt/blog/rollback/<目录>" >&2
+        exit 1
+    fi
+    local resolved
+    resolved=$(readlink -f "$target")
+    if [[ "$resolved" != "$ROLLBACK_ROOT"/* || ! -d "$resolved" ]]; then
+        echo "[错误] 非法或不存在的回滚目录：$target（必须位于 $ROLLBACK_ROOT/ 下）" >&2
+        exit 1
+    fi
+
+    echo "[回滚] 开始恢复：$resolved"
+    if [[ -f "$resolved/app.jar" ]]; then
+        install -o www-data -g www-data -m 644 "$resolved/app.jar" "$BACKEND_DIR/app.jar.new"
+        mv -f "$BACKEND_DIR/app.jar.new" "$BACKEND_DIR/app.jar"
+        "$RESTART_BIN"
+    else
+        echo "[回滚] 快照中无 app.jar，跳过后端回滚"
+    fi
+
+    if [[ -d "$resolved/dist" ]]; then
+        rm -rf "$FRONTEND_DIR/dist.new"
+        cp -a "$resolved/dist" "$FRONTEND_DIR/dist.new"
+        test -f "$FRONTEND_DIR/dist.new/index.html"
+        swap_frontend_dir "$FRONTEND_DIR/dist.new"
+        echo "[回滚] 前端静态资源已恢复"
+    else
+        echo "[回滚] 快照中无 dist，跳过前端回滚"
+    fi
+
+    smoke_check
+    if [[ -f "$resolved/blog.sql" ]]; then
+        echo "[提示] 该快照包含数据库备份 $resolved/blog.sql，为避免覆盖新数据未自动恢复，如需回退数据库请手工确认后导入。"
+    fi
+    echo "[完成] 回滚成功：$resolved"
+}
+
+do_upgrade() {
+    local stage_arg="${1:-}"
+    if [[ -z "$stage_arg" || ! -d "$stage_arg" ]]; then
+        echo "[错误] 请传入有效的发布暂存目录，例如：sudo blog-upgrade /tmp/blog-release-xxx" >&2
+        exit 1
+    fi
+    local stage_dir
+    stage_dir=$(readlink -f "$stage_arg")
+
+    if [[ ! -f "$stage_dir/manifest.env" || ! -f "$stage_dir/checksums.sha256" ]]; then
+        echo "[错误] 暂存目录缺少 manifest.env 或 checksums.sha256：$stage_dir" >&2
+        exit 1
+    fi
+
+    echo "[校验] 检查发布包 SHA256..."
+    (cd "$stage_dir" && sha256sum -c checksums.sha256)
+
+    local commit_sha short_sha scope built_at
+    commit_sha=$(read_env_value "$stage_dir/manifest.env" "COMMIT_SHA" "unknown")
+    short_sha=$(read_env_value "$stage_dir/manifest.env" "SHORT_SHA" "manual")
+    scope=$(read_env_value "$stage_dir/manifest.env" "SCOPE" "all")
+    built_at=$(read_env_value "$stage_dir/manifest.env" "BUILT_AT" "")
+    echo "[信息] 准备升级：commit=$short_sha ($commit_sha), scope=$scope, built_at=$built_at"
+
+    local timestamp rollback_dir
+    timestamp=$(date +%Y%m%d-%H%M%S)
+    rollback_dir="$ROLLBACK_ROOT/${timestamp}-${short_sha}"
+    mkdir -p "$rollback_dir"
+    chmod 700 "$rollback_dir"
+
+    echo "[备份] 保存当前版本至 $rollback_dir ..."
+    if [[ -f "$BACKEND_DIR/app.jar" ]]; then
+        cp -a "$BACKEND_DIR/app.jar" "$rollback_dir/app.jar"
+    fi
+    if [[ -d "$FRONTEND_DIR/dist" ]]; then
+        cp -a "$FRONTEND_DIR/dist" "$rollback_dir/dist"
+    fi
+
+    local -a sql_files=()
+    if [[ -d "$stage_dir/migrations" ]]; then
+        mapfile -t sql_files < <(find "$stage_dir/migrations" -maxdepth 1 -type f -name '*.sql' | sort)
+    fi
+
+    if ((${#sql_files[@]} > 0)); then
+        echo "[数据库] 检测到 ${#sql_files[@]} 个迁移脚本，先备份数据库..."
+        local db_password db_user db_name db_host db_port
+        db_password=$(read_env_value "$ENV_FILE" "BLOG_DB_PASSWORD" "")
+        db_user=$(read_env_value "$ENV_FILE" "BLOG_DB_USERNAME" "blog")
+        db_name=$(read_env_value "$ENV_FILE" "BLOG_DB_NAME" "blog")
+        db_host=$(read_env_value "$ENV_FILE" "BLOG_DB_HOST" "127.0.0.1")
+        db_port=$(read_env_value "$ENV_FILE" "BLOG_DB_PORT" "3306")
+
+        if [[ -z "$db_password" ]]; then
+            echo "[错误] 未能在 $ENV_FILE 中读取 BLOG_DB_PASSWORD，中止升级" >&2
+            exit 1
+        fi
+
+        MYSQL_PWD="$db_password" mysqldump \
+            --no-tablespaces \
+            --single-transaction \
+            --default-character-set=utf8mb4 \
+            --protocol=tcp \
+            -h "$db_host" -P "$db_port" -u "$db_user" "$db_name" > "$rollback_dir/blog.sql"
+        chmod 600 "$rollback_dir/blog.sql"
+        echo "[数据库] 备份完成：$rollback_dir/blog.sql"
+
+        for sql_file in "${sql_files[@]}"; do
+            echo "[数据库] 执行迁移：$(basename "$sql_file")"
+            MYSQL_PWD="$db_password" mysql \
+                --default-character-set=utf8mb4 \
+                --protocol=tcp \
+                -h "$db_host" -P "$db_port" -u "$db_user" "$db_name" < "$sql_file"
+        done
+        echo "[数据库] 迁移执行完成"
+    fi
+
+    if [[ -f "$stage_dir/app.jar" ]]; then
+        echo "[后端] 替换 app.jar 并重启 $SERVICE..."
+        install -o www-data -g www-data -m 644 "$stage_dir/app.jar" "$BACKEND_DIR/app.jar.new"
+        mv -f "$BACKEND_DIR/app.jar.new" "$BACKEND_DIR/app.jar"
+        if ! "$RESTART_BIN"; then
+            echo "[错误] 后端重启失败，正在自动回滚 app.jar..." >&2
+            if [[ -f "$rollback_dir/app.jar" ]]; then
+                install -o www-data -g www-data -m 644 "$rollback_dir/app.jar" "$BACKEND_DIR/app.jar.new"
+                mv -f "$BACKEND_DIR/app.jar.new" "$BACKEND_DIR/app.jar"
+                "$RESTART_BIN" || true
+            fi
+            exit 1
+        fi
+    fi
+
+    if [[ -f "$stage_dir/frontend-dist.tar.gz" ]]; then
+        echo "[前端] 解压并原子切换 dist..."
+        rm -rf "$FRONTEND_DIR/dist.new"
+        mkdir -p "$FRONTEND_DIR/dist.new"
+        tar -xzf "$stage_dir/frontend-dist.tar.gz" -C "$FRONTEND_DIR/dist.new" --strip-components=1
+        if [[ ! -f "$FRONTEND_DIR/dist.new/index.html" ]]; then
+            echo "[错误] 前端包解压后缺少 index.html，中止切换" >&2
+            rm -rf "$FRONTEND_DIR/dist.new"
+            exit 1
+        fi
+        swap_frontend_dir "$FRONTEND_DIR/dist.new"
+        echo "[前端] 静态资源切换完成"
+    fi
+
+    smoke_check
+
+    if [[ "$stage_dir" == /tmp/blog-release-* ]]; then
+        rm -rf "$stage_dir"
+        echo "[清理] 已移除暂存目录：$stage_dir"
+    fi
+
+    echo "[成功] 升级完成"
+    echo "ROLLBACK_DIR=$rollback_dir"
+}
+
+if [[ "${1:-}" == "--rollback" ]]; then
+    do_rollback "${2:-}"
+else
+    do_upgrade "${1:-}"
+fi
