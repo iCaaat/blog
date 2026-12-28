@@ -20,8 +20,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -69,7 +71,12 @@ public class DiaryService {
         return notes.selectList(Wrappers.<DiaryNote>lambdaQuery()
                 .eq(DiaryNote::getEntryDate, date)
                 .eq(publishedOnly, DiaryNote::getStatus, "published")
-                .orderByAsc(DiaryNote::getRecordedAt, DiaryNote::getId));
+                .orderByAsc(DiaryNote::getRecordedAt, DiaryNote::getId))
+                .stream()
+                .sorted(Comparator.comparing((DiaryNote note) -> note.getRecordedAt().toLocalTime())
+                        .thenComparing(DiaryNote::getRecordedAt)
+                        .thenComparing(DiaryNote::getId))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -174,7 +181,10 @@ public class DiaryService {
             var note = new DiaryNote();
             note.setId(id);
             note.setEntryDate(date);
-            note.setRecordedAt(LocalDateTime.now(ZoneId.of("Asia/Shanghai")));
+            LocalTime time = draft.time() != null
+                    ? draft.time().truncatedTo(ChronoUnit.MINUTES)
+                    : LocalTime.now(ZoneId.of("Asia/Shanghai"));
+            note.setRecordedAt(date.atTime(time));
             note.setBody(draft.body());
             note.setStatus(status);
             note.setRevision(1);
@@ -184,11 +194,15 @@ public class DiaryService {
                 throw conflict();
             }
         } else {
-            int changed = notes.update(Wrappers.<DiaryNote>lambdaUpdate()
+            var update = Wrappers.<DiaryNote>lambdaUpdate()
                     .eq(DiaryNote::getId, id).eq(DiaryNote::getEntryDate, date)
                     .eq(DiaryNote::getRevision, draft.revision()).eq(DiaryNote::getStatus, "draft")
                     .set(DiaryNote::getBody, draft.body()).set(DiaryNote::getStatus, status)
-                    .set(DiaryNote::getRevision, draft.revision() + 1));
+                    .set(DiaryNote::getRevision, draft.revision() + 1);
+            if (draft.time() != null) {
+                update.set(DiaryNote::getRecordedAt, date.atTime(draft.time().truncatedTo(ChronoUnit.MINUTES)));
+            }
+            int changed = notes.update(update);
             if (changed != 1) throw conflict();
         }
         return detail(date);

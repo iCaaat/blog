@@ -18,6 +18,8 @@ const records = ref([])
 const saved = ref(null)
 const title = ref('')
 const body = ref('')
+const noteTime = ref('')
+const timeEdited = ref(false)
 const loading = ref(true)
 const pending = ref(false)
 const attachmentBusy = ref(false)
@@ -33,9 +35,11 @@ const editorHeading = ref(null)
 const legacy = computed(() => selected.value === 'legacy')
 const current = computed(() => legacy.value ? saved.value : saved.value?.notes.find(note => note.id === selected.value))
 const published = computed(() => current.value?.status === 'published')
+const validTime = computed(() => legacy.value || /^\d{2}:\d{2}$/.test(noteTime.value))
+const dirtyTime = computed(() => !legacy.value && (current.value ? noteTime.value !== current.value.time : timeEdited.value))
 const dirtyTitle = computed(() => title.value !== (saved.value?.title ?? ''))
-const dirty = computed(() => !!selected.value && (dirtyTitle.value || body.value !== (current.value?.body ?? '')))
-const valid = computed(() => body.value.trim() && (!legacy.value || title.value.trim()))
+const dirty = computed(() => !!selected.value && (dirtyTitle.value || dirtyTime.value || body.value !== (current.value?.body ?? '')))
+const valid = computed(() => Boolean(body.value.trim()) && validTime.value && (!legacy.value || Boolean(title.value.trim())))
 const items = computed(() => {
   const day = saved.value
   if (!day) return []
@@ -47,10 +51,29 @@ const reader = computed(() => ({ name: 'diary', query: hasPublic.value ? { date:
 const editor = day => ({ name: 'admin-diary', query: { date: day } })
 const statusLabel = { published: '已公开', draft: '草稿', mixed: '部分公开' }
 
+function currentShanghaiTime() {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Shanghai',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date())
+  const hour = parts.find(part => part.type === 'hour')?.value ?? '00'
+  const minute = parts.find(part => part.type === 'minute')?.value ?? '00'
+  return `${hour}:${minute}`
+}
+
+function onTimeInput(event) {
+  noteTime.value = event.target.value
+  timeEdited.value = true
+}
+
 function select(id) {
   selected.value = id
   title.value = saved.value?.title ?? ''
   body.value = current.value?.body ?? ''
+  timeEdited.value = false
+  noteTime.value = id && id !== 'legacy' ? (current.value?.time ?? currentShanghaiTime()) : ''
 }
 
 async function openEditor(id) {
@@ -163,6 +186,7 @@ async function submit(action) {
       entry = await withdrawNote(date.value, current.value)
     } else {
       const draft = { body: body.value, revision: current.value?.revision ?? 0, publish: action === 'publish' }
+      if (dirtyTime.value && validTime.value) draft.time = noteTime.value
       if (!saved.value && queuedWeather.value) draft.weather = queuedWeather.value
       if (dirtyTitle.value) Object.assign(draft, { title: title.value, titleRevision: saved.value?.revision ?? 0 })
       entry = await saveNote(date.value, selected.value, draft)
@@ -214,7 +238,13 @@ onUnmounted(() => window.removeEventListener('beforeunload', beforeUnload))
       <h2 v-if="saved?.title">{{ saved.title }}</h2>
       <form v-if="selected" class="composer" @submit.prevent="submit('save')">
         <div class="compose-heading">
-          <h3 ref="editorHeading" tabindex="-1">{{ legacy ? '原日记' : current ? current.time + ' 短记' : '新短记' }}</h3>
+          <div class="compose-title">
+            <h3 ref="editorHeading" tabindex="-1">{{ legacy ? '原日记' : current ? current.time + ' 短记' : '新短记' }}</h3>
+            <label v-if="!legacy" class="note-time">
+              <span>记录时间</span>
+              <input type="time" aria-label="记录时间" :value="noteTime" :disabled="published || busy" @input="onTimeInput" />
+            </label>
+          </div>
           <ElButton text :disabled="busy" @click="openEditor(null)">收起</ElButton>
         </div>
         <ElInput v-if="legacy || !saved?.body" v-model="title" aria-label="当天标题"
@@ -223,7 +253,7 @@ onUnmounted(() => window.removeEventListener('beforeunload', beforeUnload))
         <DiaryBodyEditor :key="date + selected + published" v-model="body" :published="published" :pending="pending" @busy="attachmentBusy = $event" />
         <div class="feedback">
           <p v-if="failure" role="alert">{{ failure }}</p>
-          <p v-else role="status">{{ dirty ? '有未保存的修改' : feedback || (published ? '已公开，撤回后可以编辑或删除。' : current ? '私密草稿' : '首次保存时记录北京时间。') }}</p>
+          <p v-else role="status">{{ !validTime ? '请选择有效的记录时间。' : dirty ? '有未保存的修改' : feedback || (published ? '已公开，撤回后可以编辑或删除。' : current ? '私密草稿' : timeEdited ? '将按 ' + noteTime + ' 记录。' : '未改时间时，首次保存按当前北京时间记录。') }}</p>
           <span aria-label="正文字段已用字符">{{ body.length }} / 50000</span>
         </div>
         <div class="actions">
@@ -292,9 +322,21 @@ h1 svg, .today { color: var(--color-accent); }
 .metadata { flex-wrap: wrap; }
 .metadata input { color: var(--color-accent); background: transparent; border: 0; padding: 6px 0; }
 .composer { gap: 12px; padding-block: 12px; border-block: 1px solid var(--color-border); }
-.compose-heading, .note { display: flex; align-items: center; gap: 10px; }
-.compose-heading { justify-content: space-between; }
+.compose-heading, .compose-title, .note-time, .note { display: flex; align-items: center; gap: 10px; }
+.compose-heading { justify-content: space-between; flex-wrap: wrap; }
+.compose-title { flex-wrap: wrap; min-width: 0; }
 .compose-heading h3 { font-size: 17px; }
+.note-time { gap: 6px; font-size: 13px; color: var(--color-muted); }
+.note-time input {
+  color: var(--color-accent);
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 3px 6px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.note-time input:disabled { opacity: .7; cursor: not-allowed; }
 .editor h2 { margin: 0; overflow-wrap: anywhere; }
 .note-list { min-width: 0; list-style: none; margin: 0; padding: 0; }
 .note-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }

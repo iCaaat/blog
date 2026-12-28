@@ -2,6 +2,7 @@ package com.quzhijie.server.features.diary.dto;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
+import java.time.LocalTime;
 
 public record NoteDraft(
         @NotBlank @Size(max = 50000) String body,
@@ -9,5 +10,6 @@ public record NoteDraft(
         @NotNull Boolean publish,
         @Size(max = 120) String title,
         @Min(0) Integer titleRevision,
-        @Valid DiaryWeather weather
+        @Valid DiaryWeather weather,
+        LocalTime time
 ) {}

@@ -349,6 +349,40 @@ class DiaryFlowTest {
     }
 
     @Test
+    void supportsCustomNoteTimeOnCreateAndDraftEdit() throws Exception {
+        var admin = user("writer").roles("ADMIN");
+        String first = ADMIN + "/notes/" + "d".repeat(32);
+        String second = ADMIN + "/notes/" + "e".repeat(32);
+        mvc.perform(put(first).with(admin).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"evening\",\"revision\":0,\"publish\":false,\"time\":\"21:30\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notes[0].time").value("21:30"));
+        mvc.perform(put(second).with(admin).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"morning\",\"revision\":0,\"publish\":true,\"time\":\"08:15\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notes[0].time").value("08:15"))
+                .andExpect(jsonPath("$.notes[1].time").value("21:30"));
+        mvc.perform(put(first).with(admin).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"evening\",\"revision\":1,\"publish\":false,\"time\":\"07:05\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notes[0].time").value("07:05"))
+                .andExpect(jsonPath("$.notes[0].revision").value(2))
+                .andExpect(jsonPath("$.notes[1].time").value("08:15"));
+        mvc.perform(put(first).with(admin).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"early\",\"revision\":2,\"publish\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notes[0].time").value("07:05"))
+                .andExpect(jsonPath("$.notes[0].body").value("early"));
+        mvc.perform(put(ADMIN + "/notes/" + "f".repeat(32)).with(admin).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"bad\",\"revision\":0,\"publish\":false,\"time\":\"25:99\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(PUBLIC).cookie(reader))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notes[0].time").value("07:05"))
+                .andExpect(jsonPath("$.notes[1].time").value("08:15"));
+    }
+
+    @Test
     void privateUntilPublishedAndHiddenOnWithdrawal() throws Exception {
         var admin = user("writer").roles("ADMIN");
         mvc.perform(put(ADMIN).with(admin).contentType(MediaType.APPLICATION_JSON).content(DRAFT))
