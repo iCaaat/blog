@@ -159,11 +159,14 @@ try {
             if ($LASTEXITCODE -ge 8) { throw "复制 web 源码失败 (robocopy exit code: $LASTEXITCODE)" }
         }
     } else {
-        Write-Host "[源码] 使用 git archive 导出 $ShortSha ..."
+        $archivePaths = @()
+        if ($Scope -in @('all', 'backend')) { $archivePaths += 'server' }
+        if ($Scope -in @('all', 'frontend')) { $archivePaths += 'web' }
+        Write-Host "[源码] 使用 git archive 导出 $ShortSha ($($archivePaths -join ', ')) ..."
         $archiveTar = Join-Path $WorkRoot 'source.tar'
         Push-Location $RepoRoot
         try {
-            Invoke-Checked -Command 'git' -Arguments @('archive', '--format=tar', '-o', $archiveTar, $CommitSha) -FailureMessage 'git archive 导出失败'
+            Invoke-Checked -Command 'git' -Arguments (@('archive', '--format=tar', '-o', $archiveTar, $CommitSha, '--') + $archivePaths) -FailureMessage 'git archive 导出失败'
         } finally {
             Pop-Location
         }
