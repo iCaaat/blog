@@ -14,7 +14,7 @@ import {
   Sparkles,
   Sun,
 } from '@lucide/vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import ValleyLandscapeArt from './components/ValleyLandscapeArt.vue'
 import NotebookStillLifeArt from './components/NotebookStillLifeArt.vue'
 import { appearance } from '../../composables/useAppearance'
@@ -23,6 +23,7 @@ import { handleSpotlightMove } from '../../composables/useSpotlight'
 import { fetchPosts, fetchPostStats } from '../../api/posts.js'
 import { fetchResources } from '../resources/resourcesApi.js'
 
+const router = useRouter()
 const livePosts = ref([])
 const postsLoading = ref(true)
 const postsError = ref('')
@@ -33,6 +34,27 @@ let activeController = null
 // Live digital clock
 const now = ref(new Date())
 let clockTimer = 0
+
+// Hidden 4-click admin entry on the top-left clock (redirect only, no auto-login)
+const ADMIN_TAP_TARGET = 4
+const ADMIN_TAP_WINDOW_MS = 1200
+let adminTapCount = 0
+let adminTapResetTimer = 0
+
+function handleClockTap() {
+  window.clearTimeout(adminTapResetTimer)
+  adminTapCount += 1
+  if (adminTapCount >= ADMIN_TAP_TARGET) {
+    adminTapCount = 0
+    adminTapResetTimer = 0
+    router.push({ name: 'admin-posts' })
+    return
+  }
+  adminTapResetTimer = window.setTimeout(() => {
+    adminTapCount = 0
+    adminTapResetTimer = 0
+  }, ADMIN_TAP_WINDOW_MS)
+}
 
 const timeText = computed(() => {
   const h = String(now.value.getHours()).padStart(2, '0')
@@ -185,6 +207,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   activeController?.abort()
   window.clearInterval(clockTimer)
+  window.clearTimeout(adminTapResetTimer)
 })
 </script>
 
@@ -200,7 +223,7 @@ onBeforeUnmount(() => {
 
         <!-- Top Live Clock & Date Badge -->
         <div class="hero-top-row">
-          <div class="hero-clock-block">
+          <div class="hero-clock-block" @click="handleClockTap">
             <div class="clock-line">
               <i class="emerald-dot" aria-hidden="true" />
               <time class="hero-clock-digits">{{ timeText }}</time>
@@ -757,6 +780,11 @@ onBeforeUnmount(() => {
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
+}
+
+.hero-clock-block {
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .clock-line {

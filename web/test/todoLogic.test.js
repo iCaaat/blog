@@ -9,6 +9,15 @@ import { expandRecurringTasks } from '../src/features/todo/recurrence.js'
 import { BUILTIN_HOLIDAYS, dayInfo } from '../src/features/todo/holidays.js'
 import { fingerprintTodoData, normalizeTodoData } from '../src/features/todo/todoSnapshot.js'
 import { diffTodoData } from '../src/features/todo/todoDiff.js'
+import {
+  carryOverFromPreviousWeek,
+  countCarryOverCandidates,
+  createWeekPlan,
+  findWeekGroup,
+  getWeekRange,
+  isTodayHeading,
+  normalizeWeekGroupName,
+} from '../src/features/todo/weeklyPlan.js'
 
 const task = (id, text, extra = {}) => ({
   id,
@@ -139,4 +148,136 @@ test('diffTodoData reports task, group and placement differences accurately', ()
   assert.equal(diff.groups.localOnly.length, 1)
   assert.equal(diff.groups.changed.length, 1)
   assert.equal(diff.placement.length, 1)
+})
+
+test('weekly plan computes cross-year Monday-Sunday range and matches unpadded names', () => {
+  const tuesday = getWeekRange(new Date('2026-12-29T10:00:00'), 0)
+  assert.equal(tuesday.groupName, '12.28~01.03')
+  assert.equal(tuesday.days.length, 7)
+  assert.equal(tuesday.days[0].label, '12.28 周一')
+  assert.equal(tuesday.days[1].label, '12.29 周二')
+  assert.equal(tuesday.days[6].label, '01.03 周日')
+
+  const sunday = getWeekRange(new Date('2027-01-03T20:00:00'), 0)
+  assert.equal(sunday.groupName, '12.28~01.03')
+
+  const next = getWeekRange(new Date('2026-12-29T10:00:00'), 1)
+  assert.equal(next.groupName, '01.04~01.10')
+
+  assert.equal(normalizeWeekGroupName('12.28~01.3'), '12.28~01.03')
+  assert.equal(normalizeWeekGroupName('日常'), '')
+  const existing = [{ id: 'g-manual', name: '12.28~01.3', color: '#4b9b72', collapsed: false }]
+  assert.equal(findWeekGroup(existing, tuesday)?.id, 'g-manual')
+
+  const clock = new Date('2026-12-29T15:00:00').getTime()
+  assert.equal(isTodayHeading('12.29 周二', clock), true)
+  assert.equal(isTodayHeading('12.29', clock), true)
+  assert.equal(isTodayHeading('12.28 周一', clock), false)
+  assert.equal(isTodayHeading('未规划', clock), false)
+})
+
+test('createWeekPlan builds 8 headings, collapses previous weeks, and is idempotent', () => {
+  let seq = 0
+  const idFactory = () => `id-${++seq}`
+  const prevRange = getWeekRange(new Date('2026-12-22T10:00:00'), 0)
+  const currRange = getWeekRange(new Date('2026-12-29T10:00:00'), 0)
+  const prevGroup = { id: 'g-prev', name: prevRange.groupName, color: '#4b9b72', collapsed: false }
+  const normalGroup = { id: 'g-normal', name: '日常', color: '#4f83bd', collapsed: false }
+
+  const res = createWeekPlan({
+    tasks: [],
+    groups: [prevGroup, normalGroup],
+    weekRange: currRange,
+    config: { autoGenerate: true, autoCarryOver: false, collapsePrevious: true, groupColor: '#8b6bb1' },
+    baseDate: new Date('2026-12-29T10:00:00'),
+    weekOffset: 0,
+    idFactory,
+  })
+  assert.equal(res.created, true)
+  assert.equal(res.groups[0].name, '12.28~01.03')
+  assert.equal(res.groups[0].color, '#8b6bb1')
+  assert.equal(res.groups[1].collapsed, true)
+  assert.equal(res.groups[2].collapsed, false)
+  assert.deepEqual(
+    res.tasks.map(t => t.text),
+    ['未规划', '12.28 周一', '12.29 周二', '12.30 周三', '12.31 周四', '01.01 周五', '01.02 周六', '01.03 周日'],
+  )
+
+  const dup = createWeekPlan({
+    tasks: res.tasks,
+    groups: res.groups,
+    weekRange: currRange,
+    idFactory,
+  })
+  assert.equal(dup.created, false)
+  assert.equal(dup.tasks.length, res.tasks.length)
+})
+
+test('carryOverFromPreviousWeek moves unfinished items safely and preserves depth limit', () => {
+  let seq = 0
+  const idFactory = () => `c-${++seq}`
+  const baseDate = new Date('2026-12-29T10:00:00')
+  const prevRange = getWeekRange(baseDate, -1)
+  const currRange = getWeekRange(baseDate, 0)
+
+  const prevGroup = { id: 'g-prev', name: prevRange.groupName, color: '#4b9b72', collapsed: false }
+  const prevTasks = [
+    task('p-unplanned', '未规划', {
+      groupId: 'g-prev',
+      children: [
+        task('u-todo', '上周未规划待办', { children: [task('u-sub', '子步骤')] }),
+        task('u-done', '上周已完成', { done: true }),
+      ],
+    }),
+    task('p-day', '12.21 周一', {
+      groupId: 'g-prev',
+      children: [
+        task('d-todo', '顺延任务'),
+        task('d-done', '当天已完成', { done: true }),
+      ],
+    }),
+    task('p-deep', '独立三级任务', {
+      groupId: 'g-prev',
+      children: [task('p-deep-2', '二级', { children: [task('p-deep-3', '三级')] })],
+    }),
+  ]
+
+  assert.equal(countCarryOverCandidates({ tasks: prevTasks, groups: [prevGroup], targetWeekRange: currRange, baseDate }), 3)
+
+  const created = createWeekPlan({
+    tasks: prevTasks,
+    groups: [prevGroup],
+    weekRange: currRange,
+    config: { autoGenerate: true, autoCarryOver: true, collapsePrevious: true, groupColor: '#4b9b72' },
+    carryOver: true,
+    baseDate,
+    idFactory,
+  })
+
+  assert.equal(created.carriedCount, 3)
+  assert.equal(created.sourceGroupName, prevRange.groupName)
+
+  const targetUnplanned = created.tasks.find(t => t.groupId === created.group.id && t.text === '未规划')
+  assert.deepEqual(targetUnplanned.children.map(t => t.id), ['u-todo', 'd-todo'])
+  assert.equal(targetUnplanned.children[0].children[0].id, 'u-sub')
+
+  // Deep 3-level standalone task stays at depth 1 inside target week group
+  const movedDeep = created.tasks.find(t => t.id === 'p-deep')
+  assert.equal(movedDeep.groupId, created.group.id)
+
+  // Completed items remain untouched in previous week
+  const prevUnplanned = created.tasks.find(t => t.id === 'p-unplanned')
+  assert.deepEqual(prevUnplanned.children.map(t => t.id), ['u-done'])
+  const prevDay = created.tasks.find(t => t.id === 'p-day')
+  assert.deepEqual(prevDay.children.map(t => t.id), ['d-done'])
+
+  // Second carry-over is a no-op
+  const second = carryOverFromPreviousWeek({
+    tasks: created.tasks,
+    groups: created.groups,
+    targetWeekRange: currRange,
+    baseDate,
+    idFactory,
+  })
+  assert.equal(second.carriedCount, 0)
 })

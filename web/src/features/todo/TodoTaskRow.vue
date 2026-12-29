@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { Bell, ChevronRight, GripVertical, Plus, X } from '@lucide/vue'
 import { formatListMarker } from './taskNumbering.js'
+import { isTodayHeading } from './weeklyPlan.js'
 import TodoSortMenu from './TodoSortMenu.vue'
 import TodoTaskOptions from './TodoTaskOptions.vue'
 
@@ -39,6 +40,7 @@ const emit = defineEmits([
 
 const textInput = ref(null)
 const dragOver = ref(false)
+const isToday = computed(() => props.depth === 1 && !props.task.done && isTodayHeading(props.task.text, props.clock))
 const overdue = computed(() => !props.task.done && Boolean(props.task.reminderAt) && Date.parse(props.task.reminderAt) < props.clock)
 const reminderLabel = computed(() => {
   if (!props.task.reminderAt) return ''
@@ -71,7 +73,7 @@ function onDrop(event) {
 
 <template>
   <li class="task-item">
-    <div class="task-row" :class="{ 'drag-over': dragOver, done: task.done }"
+    <div class="task-row" :class="{ 'drag-over': dragOver, done: task.done, 'is-today': isToday }"
       @dragover.prevent.stop="dragOver = Boolean(dragId && dragId !== task.id)"
       @dragleave="dragOver = false"
       @drop="onDrop">
@@ -93,6 +95,7 @@ function onDrop(event) {
         :disabled="disabled" placeholder="输入任务内容…"
         @input="emit('update-text', { id: task.id, text: $event.target.value })"
         @keydown="onKeydown" />
+      <span v-if="isToday" class="today-badge">今天</span>
       <span v-if="reminderLabel" class="reminder-badge" :class="{ overdue }" :title="overdue ? '已过期，尚未完成' : '提醒时间'">
         <Bell :size="11" :stroke-width="2" aria-hidden="true" />{{ reminderLabel }}
       </span>
@@ -150,6 +153,10 @@ function onDrop(event) {
   border: 1px solid transparent;
 }
 .task-row:hover { background: color-mix(in srgb, var(--color-accent-soft) 55%, transparent); }
+.task-row.is-today {
+  background: color-mix(in srgb, var(--color-accent-soft) 52%, transparent);
+  border-left: 2px solid var(--color-accent);
+}
 .task-row.drag-over { border-color: var(--color-accent); background: var(--color-accent-soft); }
 .drag-handle,
 .fold-btn,
@@ -183,6 +190,18 @@ function onDrop(event) {
 }
 .task-row.done .task-text { color: var(--color-muted); text-decoration: line-through; }
 .task-text:focus { outline: none; background: color-mix(in srgb, var(--color-accent-soft) 45%, transparent); border-radius: 4px; }
+.today-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 .reminder-badge {
   display: inline-flex;
   align-items: center;

@@ -5,6 +5,7 @@ import {
   ArrowUp,
   Bell,
   CalendarDays,
+  CalendarRange,
   ChevronDown,
   ChevronRight,
   CircleCheckBig,
@@ -28,6 +29,15 @@ import { DEFAULT_PLACEMENT, insertTask, normalizePlacement, positionAt } from '.
 import { sortGroupTasks, sortTaskChildren } from './taskSorting.js'
 import { readTodoSnapshot, saveTodoSnapshot, unlockTodo } from './todoApi.js'
 import { GROUP_COLORS, fingerprintTodoData, flattenTasks, normalizeTodoData } from './todoSnapshot.js'
+import {
+  carryOverFromPreviousWeek,
+  countCarryOverCandidates,
+  createWeekPlan,
+  findWeekGroup,
+  getWeekRange,
+  loadWeeklyConfig,
+  saveWeeklyConfig,
+} from './weeklyPlan.js'
 import TodoCalendarDialog from './TodoCalendarDialog.vue'
 import TodoConflictDialog from './TodoConflictDialog.vue'
 import TodoSortMenu from './TodoSortMenu.vue'
@@ -102,6 +112,8 @@ const newGroupId = ref('')
 const focusId = ref('')
 const dragId = ref('')
 const completedOpen = ref(true)
+const weeklyOpen = ref(false)
+const weeklyConfig = ref(loadWeeklyConfig())
 const settingsOpen = ref(false)
 const groupEditorOpen = ref(false)
 const calendarOpen = ref(false)
@@ -142,6 +154,21 @@ const missingHolidayNotice = computed(() => allFlat.value.some(t =>
 const ungrouped = done => tasks.value.filter(t => t.done === done && !(t.groupId || ''))
 const grouped = (done, id) => tasks.value.filter(t => t.done === done && t.groupId === id)
 
+// Weekly plan computed state
+const thisWeekRange = computed(() => getWeekRange(new Date(clock.value), 0))
+const nextWeekRange = computed(() => getWeekRange(new Date(clock.value), 1))
+const thisWeekGroup = computed(() => findWeekGroup(groups.value, thisWeekRange.value))
+const nextWeekGroup = computed(() => findWeekGroup(groups.value, nextWeekRange.value))
+const carryOverCount = computed(() => countCarryOverCandidates({
+  tasks: tasks.value,
+  groups: groups.value,
+  targetWeekRange: thisWeekRange.value,
+  baseDate: new Date(clock.value),
+  targetWeekOffset: 0,
+}))
+
+watch(weeklyConfig, config => saveWeeklyConfig(config), { deep: true })
+
 function applySnapshot(snapshot) {
   const data = normalizeTodoData(snapshot.data)
   tasks.value = data.tasks
@@ -178,6 +205,31 @@ async function refresh() {
     authorized.value = true
     locked.value = false
     applySnapshot(snapshot)
+    if (!conflict.value && !deferredConflict.value) {
+      if (weeklyConfig.value.autoGenerate && !findWeekGroup(groups.value, thisWeekRange.value)) {
+        const result = createWeekPlan({
+          tasks: tasks.value,
+          groups: groups.value,
+          weekRange: thisWeekRange.value,
+          config: weeklyConfig.value,
+          carryOver: weeklyConfig.value.autoCarryOver,
+          baseDate: new Date(clock.value),
+          weekOffset: 0,
+        })
+        if (result.created) {
+          groups.value = result.groups
+          tasks.value = result.tasks
+          newGroupId.value = result.group.id
+          ElMessage.success(
+            result.carriedCount > 0
+              ? `已自动生成本周计划 ${result.group.name}，并带入 ${result.carriedCount} 项上周未完成任务`
+              : `已自动生成本周计划 ${result.group.name}`,
+          )
+        }
+      } else if (!newGroupId.value && thisWeekGroup.value) {
+        newGroupId.value = thisWeekGroup.value.id
+      }
+    }
   } catch (error) {
     if (controller.signal.aborted) return
     if (error.status === 401) lockTodo(authorized.value)
@@ -424,6 +476,70 @@ function removeGroup(id) {
   tasks.value = removeTaskGroup(tasks.value, id)
 }
 
+// Weekly plan actions
+function generateWeek(offset) {
+  const weekRange = offset === 0 ? thisWeekRange.value : nextWeekRange.value
+  const shouldCarry = offset === 0 && weeklyConfig.value.autoCarryOver
+  const result = createWeekPlan({
+    tasks: tasks.value,
+    groups: groups.value,
+    weekRange,
+    config: weeklyConfig.value,
+    carryOver: shouldCarry,
+    baseDate: new Date(clock.value),
+    weekOffset: offset,
+  })
+  if (!result.created) {
+    ElMessage.info(`周分组「${weekRange.groupName}」已存在`)
+    return
+  }
+  groups.value = result.groups
+  tasks.value = result.tasks
+  newGroupId.value = result.group.id
+  ElMessage.success(
+    result.carriedCount > 0
+      ? `已生成「${result.group.name}」，并带入 ${result.carriedCount} 项上周未完成任务`
+      : `已生成「${result.group.name}」`,
+  )
+}
+
+function manualCarryOver() {
+  if (!thisWeekGroup.value) {
+    const result = createWeekPlan({
+      tasks: tasks.value,
+      groups: groups.value,
+      weekRange: thisWeekRange.value,
+      config: weeklyConfig.value,
+      carryOver: true,
+      baseDate: new Date(clock.value),
+      weekOffset: 0,
+    })
+    groups.value = result.groups
+    tasks.value = result.tasks
+    newGroupId.value = result.group.id
+    ElMessage.success(
+      result.carriedCount > 0
+        ? `已生成「${result.group.name}」，并带入 ${result.carriedCount} 项上周未完成任务`
+        : `已生成「${result.group.name}」，上周暂无未完成任务`,
+    )
+    return
+  }
+  const carried = carryOverFromPreviousWeek({
+    tasks: tasks.value,
+    groups: groups.value,
+    targetWeekRange: thisWeekRange.value,
+    baseDate: new Date(clock.value),
+    targetWeekOffset: 0,
+  })
+  if (carried.carriedCount === 0) {
+    ElMessage.info('上周暂无未完成任务可带入')
+    return
+  }
+  tasks.value = carried.tasks
+  groups.value = carried.groups
+  ElMessage.success(`已从「${carried.sourceGroupName}」带入 ${carried.carriedCount} 项未完成任务到「未规划」`)
+}
+
 function toggleGroupCollapsed(id) {
   groups.value = groups.value.map(g => g.id === id ? { ...g, collapsed: !g.collapsed } : g)
 }
@@ -530,6 +646,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div v-if="authorized" class="todo-actions">
+        <ElButton text @click="weeklyOpen = !weeklyOpen"><CalendarRange :size="16" />周计划</ElButton>
         <ElButton text @click="calendarOpen = true"><CalendarDays :size="16" />工作日历</ElButton>
         <ElButton text @click="groupEditorOpen = !groupEditorOpen"><Tags :size="16" />分组</ElButton>
         <ElButton text @click="settingsOpen = !settingsOpen"><Settings :size="16" />设置</ElButton>
@@ -561,6 +678,49 @@ onBeforeUnmount(() => {
         <span>检测到云端新版本 v{{ deferredConflict.remote.version }}，自动保存已暂停。</span>
         <ElButton size="small" type="warning" @click="reopenConflict">查看差异并处理</ElButton>
       </div>
+
+      <section v-if="weeklyOpen" class="sub-panel weekly-panel">
+        <div class="sub-panel-head">
+          <span class="weekly-head-title">
+            <strong>周计划</strong>
+            <small class="weekly-badge">本周 {{ thisWeekRange.groupName }}</small>
+          </span>
+          <ElButton text size="small" @click="weeklyOpen = false">收起</ElButton>
+        </div>
+        <div class="weekly-actions">
+          <ElButton size="small" type="primary" :disabled="Boolean(thisWeekGroup)" @click="generateWeek(0)">
+            生成本周（{{ thisWeekRange.groupName }}）
+          </ElButton>
+          <ElButton size="small" :disabled="Boolean(nextWeekGroup)" @click="generateWeek(1)">
+            提前生成下周（{{ nextWeekRange.groupName }}）
+          </ElButton>
+          <ElButton size="small" :disabled="carryOverCount === 0" @click="manualCarryOver">
+            带入上周未完成任务<template v-if="carryOverCount > 0"> ({{ carryOverCount }})</template>
+          </ElButton>
+        </div>
+        <div class="weekly-options">
+          <label class="weekly-check">
+            <input v-model="weeklyConfig.autoGenerate" type="checkbox" />
+            <span>每周首次打开自动生成本周分组</span>
+          </label>
+          <label class="weekly-check">
+            <input v-model="weeklyConfig.autoCarryOver" type="checkbox" />
+            <span>生成新周时自动带入上周未完成任务到「未规划」</span>
+          </label>
+          <label class="weekly-check">
+            <input v-model="weeklyConfig.collapsePrevious" type="checkbox" />
+            <span>生成新周时自动折叠旧的周分组</span>
+          </label>
+        </div>
+        <div class="weekly-color-row">
+          <span>周分组颜色</span>
+          <div class="color-picks">
+            <button v-for="c in GROUP_COLORS" :key="c" type="button" :style="{ background: c }"
+              :aria-pressed="weeklyConfig.groupColor === c" @click="weeklyConfig.groupColor = c" />
+          </div>
+        </div>
+        <small class="hint">按周一至周日生成「未规划」与带星期的每日一级项，完全兼容桌面端 Todo 同步。</small>
+      </section>
 
       <section v-if="settingsOpen" class="sub-panel">
         <div class="sub-panel-head">
@@ -798,6 +958,22 @@ onBeforeUnmount(() => {
 .sub-panel-head { display: flex; justify-content: space-between; align-items: center; }
 .placement-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .placement-grid label { display: grid; gap: 4px; font-size: 13px; }
+.weekly-head-title { display: inline-flex; align-items: center; gap: 8px; }
+.weekly-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+  font-variant-numeric: tabular-nums;
+}
+.weekly-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.weekly-actions :deep(.el-button) { margin: 0; }
+.weekly-options { display: grid; gap: 6px; }
+.weekly-check { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; width: fit-content; }
+.weekly-check input { width: 15px; height: 15px; accent-color: var(--color-accent); cursor: pointer; margin: 0; }
+.weekly-color-row { display: flex; align-items: center; gap: 10px; font-size: 13px; }
 .placement-grid select, .composer select { height: 34px; padding: 4px 8px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface); color: var(--color-text); }
 .hint { font-size: 12px; color: var(--color-muted); }
 
