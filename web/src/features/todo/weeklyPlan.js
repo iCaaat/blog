@@ -5,7 +5,7 @@ export const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周�
 export const UNPLANNED_LABEL = '未规划'
 
 export const DEFAULT_WEEKLY_CONFIG = Object.freeze({
-  autoGenerate: true,
+  autoGenerate: false,
   autoCarryOver: false,
   collapsePrevious: true,
   groupColor: GROUP_COLORS[0],
@@ -17,6 +17,28 @@ const DAY_HEADING_RE = /^(\d{1,2})\.(\d{1,2})(?:\s+周[一二三四五六日天]
 const pad2 = n => String(n).padStart(2, '0')
 const formatMmDd = date => `${pad2(date.getMonth() + 1)}.${pad2(date.getDate())}`
 const formatIsoDate = date => `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
+
+function collectTaskIds(tasks, out = new Set()) {
+  if (!Array.isArray(tasks)) return out
+  for (const task of tasks) {
+    if (task?.id) out.add(task.id)
+    if (Array.isArray(task?.children) && task.children.length) collectTaskIds(task.children, out)
+  }
+  return out
+}
+
+function pickId(preferred, usedIds, fallbackFactory) {
+  if (preferred && !usedIds.has(preferred)) {
+    usedIds.add(preferred)
+    return preferred
+  }
+  let candidate = fallbackFactory()
+  while (usedIds.has(candidate)) {
+    candidate = fallbackFactory()
+  }
+  usedIds.add(candidate)
+  return candidate
+}
 
 function defaultIdFactory() {
   return generateTodoId()
@@ -75,10 +97,12 @@ export function getWeekRange(baseDate = new Date(), weekOffset = 0) {
     })
   }
   const sunday = days[6]
+  const mondayStartMs = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate(), 0, 0, 0, 0).getTime()
   return {
     groupName: `${days[0].mmdd}~${sunday.mmdd}`,
     mondayIso: days[0].isoDate,
     sundayIso: sunday.isoDate,
+    mondayStartMs,
     days,
   }
 }
@@ -220,8 +244,9 @@ export function carryOverFromPreviousWeek({
           }
         : t)
     } else {
+      const usedTaskIds = collectTaskIds(nextTasks)
       const newUnplanned = {
-        id: idFactory(),
+        id: pickId(`week-unplanned-${targetWeekRange.mondayIso}`, usedTaskIds, idFactory),
         text: UNPLANNED_LABEL,
         done: false,
         collapsed: false,
@@ -274,8 +299,10 @@ export function createWeekPlan({
   }
 
   const color = GROUP_COLORS.includes(config?.groupColor) ? config.groupColor : DEFAULT_WEEKLY_CONFIG.groupColor
+  const usedGroupIds = new Set(groups.map(g => g.id))
+  const usedTaskIds = collectTaskIds(tasks)
   const newGroup = {
-    id: idFactory(),
+    id: pickId(`week-group-${weekRange.mondayIso}`, usedGroupIds, idFactory),
     name: weekRange.groupName,
     color,
     collapsed: false,
@@ -285,8 +312,11 @@ export function createWeekPlan({
     ? groups.map(g => isWeekGroupName(g.name) ? { ...g, collapsed: true } : g)
     : [...groups]
 
-  const templateTasks = [UNPLANNED_LABEL, ...weekRange.days.map(d => d.label)].map(text => ({
-    id: idFactory(),
+  const templateTasks = [
+    { id: pickId(`week-unplanned-${weekRange.mondayIso}`, usedTaskIds, idFactory), text: UNPLANNED_LABEL },
+    ...weekRange.days.map(d => ({ id: pickId(`week-day-${d.isoDate}`, usedTaskIds, idFactory), text: d.label })),
+  ].map(({ id, text }) => ({
+    id,
     text,
     done: false,
     collapsed: false,

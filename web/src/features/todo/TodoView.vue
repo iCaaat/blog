@@ -719,7 +719,7 @@ onBeforeUnmount(() => {
               :aria-pressed="weeklyConfig.groupColor === c" @click="weeklyConfig.groupColor = c" />
           </div>
         </div>
-        <small class="hint">按周一至周日生成「未规划」与带星期的每日一级项，完全兼容桌面端 Todo 同步。</small>
+        <small class="hint">按周一至周日生成「未规划」与带星期的每日一级项（确定性 ID 防冲突）；多端同步时建议仅在主力端开启自动生成。</small>
       </section>
 
       <section v-if="settingsOpen" class="sub-panel">

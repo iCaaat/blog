@@ -10,6 +10,7 @@ import { BUILTIN_HOLIDAYS, dayInfo } from '../src/features/todo/holidays.js'
 import { fingerprintTodoData, generateTodoId, normalizeTodoData } from '../src/features/todo/todoSnapshot.js'
 import { diffTodoData } from '../src/features/todo/todoDiff.js'
 import {
+  DEFAULT_WEEKLY_CONFIG,
   carryOverFromPreviousWeek,
   countCarryOverCandidates,
   createWeekPlan,
@@ -296,4 +297,36 @@ test('generateTodoId falls back safely when crypto.randomUUID is unavailable', (
   const fromNoCrypto = generateTodoId(null)
   assert.equal(typeof fromNoCrypto, 'string')
   assert.ok(fromNoCrypto.length > 0)
+})
+
+test('weekly plan uses deterministic IDs across devices and defaults autoGenerate off', () => {
+  assert.equal(DEFAULT_WEEKLY_CONFIG.autoGenerate, false)
+  const range = getWeekRange(new Date('2026-12-29T10:00:00'), 0)
+  assert.equal(typeof range.mondayStartMs, 'number')
+
+  let seqA = 0
+  let seqB = 100
+  const devA = createWeekPlan({
+    tasks: [],
+    groups: [],
+    weekRange: range,
+    config: DEFAULT_WEEKLY_CONFIG,
+    idFactory: () => `a-${++seqA}`,
+  })
+  const devB = createWeekPlan({
+    tasks: [],
+    groups: [],
+    weekRange: range,
+    config: DEFAULT_WEEKLY_CONFIG,
+    idFactory: () => `b-${++seqB}`,
+  })
+
+  assert.equal(devA.group.id, 'week-group-2026-12-28')
+  assert.equal(devA.tasks[0].id, 'week-unplanned-2026-12-28')
+  assert.equal(devA.tasks[1].id, 'week-day-2026-12-28')
+  assert.equal(devA.tasks[7].id, 'week-day-2027-01-03')
+  assert.equal(
+    fingerprintTodoData({ tasks: devA.tasks, groups: devA.groups, taskPlacement: { level1: 'bottom', level2: 'bottom', level3: 'bottom' } }),
+    fingerprintTodoData({ tasks: devB.tasks, groups: devB.groups, taskPlacement: { level1: 'bottom', level2: 'bottom', level3: 'bottom' } }),
+  )
 })
