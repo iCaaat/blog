@@ -7,7 +7,7 @@ import { insertTask, normalizePlacement, positionAt } from '../src/features/todo
 import { sortGroupTasks, sortTaskChildren, sortTasks } from '../src/features/todo/taskSorting.js'
 import { expandRecurringTasks } from '../src/features/todo/recurrence.js'
 import { BUILTIN_HOLIDAYS, dayInfo } from '../src/features/todo/holidays.js'
-import { fingerprintTodoData, normalizeTodoData } from '../src/features/todo/todoSnapshot.js'
+import { fingerprintTodoData, generateTodoId, normalizeTodoData } from '../src/features/todo/todoSnapshot.js'
 import { diffTodoData } from '../src/features/todo/todoDiff.js'
 import {
   carryOverFromPreviousWeek,
@@ -280,4 +280,20 @@ test('carryOverFromPreviousWeek moves unfinished items safely and preserves dept
     idFactory,
   })
   assert.equal(second.carriedCount, 0)
+})
+
+test('generateTodoId falls back safely when crypto.randomUUID is unavailable', () => {
+  const uuidV4Re = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+  const insecureHttpCrypto = {
+    getRandomValues(arr) {
+      for (let i = 0; i < arr.length; i += 1) arr[i] = (i * 17 + 5) & 0xff
+      return arr
+    },
+  }
+  const fromFallback = generateTodoId(insecureHttpCrypto)
+  assert.match(fromFallback, uuidV4Re)
+
+  const fromNoCrypto = generateTodoId(null)
+  assert.equal(typeof fromNoCrypto, 'string')
+  assert.ok(fromNoCrypto.length > 0)
 })

@@ -1,4 +1,4 @@
-import { GROUP_COLORS } from './todoSnapshot.js'
+import { GROUP_COLORS, generateTodoId } from './todoSnapshot.js'
 
 export const WEEKLY_CONFIG_KEY = 'blog.todo.weeklyPlan'
 export const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
@@ -19,7 +19,7 @@ const formatMmDd = date => `${pad2(date.getMonth() + 1)}.${pad2(date.getDate())}
 const formatIsoDate = date => `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
 
 function defaultIdFactory() {
-  return crypto.randomUUID()
+  return generateTodoId()
 }
 
 export function loadWeeklyConfig() {

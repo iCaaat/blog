@@ -28,7 +28,7 @@ import { removeTaskGroup } from './taskGroups.js'
 import { DEFAULT_PLACEMENT, insertTask, normalizePlacement, positionAt } from './taskPlacement.js'
 import { sortGroupTasks, sortTaskChildren } from './taskSorting.js'
 import { readTodoSnapshot, saveTodoSnapshot, unlockTodo } from './todoApi.js'
-import { GROUP_COLORS, fingerprintTodoData, flattenTasks, normalizeTodoData } from './todoSnapshot.js'
+import { GROUP_COLORS, fingerprintTodoData, flattenTasks, generateTodoId, normalizeTodoData } from './todoSnapshot.js'
 import {
   carryOverFromPreviousWeek,
   countCarryOverCandidates,
@@ -60,7 +60,7 @@ function saveReminded(map) {
 }
 
 const freshTask = (text, groupId = '') => ({
-  id: crypto.randomUUID(),
+  id: generateTodoId(),
   text,
   done: false,
   collapsed: false,
@@ -457,7 +457,7 @@ function saveGroup() {
   if (groupForm.value.id) {
     groups.value = groups.value.map(g => g.id === groupForm.value.id ? { ...g, name, color: groupForm.value.color } : g)
   } else {
-    groups.value = [...groups.value, { id: crypto.randomUUID(), name, color: groupForm.value.color, collapsed: false }]
+    groups.value = [...groups.value, { id: generateTodoId(), name, color: groupForm.value.color, collapsed: false }]
   }
   groupForm.value = { id: '', name: '', color: GROUP_COLORS[0] }
 }
