@@ -21,7 +21,7 @@ public class PasscodeUnlockController {
     @Value("${app.auth.secure-cookie:false}")
     private boolean secureCookie;
 
-    @PostMapping("/api/{scope:diary|health}/unlock")
+    @PostMapping("/api/{scope:diary|health|todo}/unlock")
     public ResponseEntity<Void> unlock(@PathVariable String scope,
                                        @Valid @RequestBody AccessPasscode.Unlock request,
                                        HttpServletRequest http) {

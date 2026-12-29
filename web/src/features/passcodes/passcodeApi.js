@@ -13,3 +13,7 @@ export const updateValidity = (scope, id, validityHours) => adminSession.request
 export const deletePasscode = (scope, id) => adminSession.request(
   `${path(scope)}/${encodeURIComponent(id)}`, { method: 'DELETE' },
 )
+
+export const readTodoSyncStatus = () => adminSession.request('/admin/todo/sync-token')
+export const rotateTodoSyncToken = () => adminSession.request('/admin/todo/sync-token/rotate', { method: 'POST' })
+export const revokeTodoSyncToken = () => adminSession.request('/admin/todo/sync-token', { method: 'DELETE' })

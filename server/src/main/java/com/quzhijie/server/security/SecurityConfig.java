@@ -8,6 +8,7 @@ import org.springframework.security.oauth2.jwt.BadJwtException;
 import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
@@ -42,6 +43,20 @@ public class SecurityConfig {
     }
 
     @Bean
+    @Order(1)
+    SecurityFilterChain todoSyncFilterChain(HttpSecurity http) throws Exception {
+        // Todo desktop sync uses its own opaque Bearer token verified in TodoSyncController.
+        return http
+                .securityMatcher("/api/v1/users/*/sync")
+                .csrf(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
+                .build();
+    }
+
+    @Bean
+    @Order(2)
     SecurityFilterChain securityFilterChain(HttpSecurity http, JwtTokenService tokens, AdminUserMapper users,
                                             AccessPasscodeService passcodes) throws Exception {
         var converter = new JwtAuthenticationConverter();
@@ -77,6 +92,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.DELETE, "/api/health/medications/*", "/api/health/abnormalities/*",
                                 "/api/health/measurements/*").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/health/unlock").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/todo/snapshot").permitAll()
+                        .requestMatchers(HttpMethod.HEAD, "/api/todo/snapshot").permitAll()
+                        .requestMatchers(HttpMethod.PUT, "/api/todo/snapshot").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/todo/unlock").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/files/*/download", "/api/files/*/preview").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/api/files/*/download", "/api/files/*/preview").permitAll()
                         .requestMatchers("/api/admin/**", "/api/auth/password").hasRole("ADMIN")

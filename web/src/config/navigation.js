@@ -1,4 +1,4 @@
-import { BookOpen, Brain, FileText, FolderOpen, HeartPulse, Library, NotebookPen } from '@lucide/vue'
+import { BookOpen, Brain, FileText, FolderOpen, HeartPulse, Library, ListTodo, NotebookPen } from '@lucide/vue'
 
 const images = `${import.meta.env.BASE_URL}images`
 
@@ -41,6 +41,13 @@ export const moduleGroups = [
         description: '按时间查看个人药历，需要访问口令。',
         icon: HeartPulse,
         to: { name: 'health' },
+      },
+      {
+        id: 'todo',
+        name: '待办事项',
+        description: '三级待办清单、分组提醒与工作日历，需要访问口令。',
+        icon: ListTodo,
+        to: { name: 'todo' },
       },
       {
         id: 'learning',

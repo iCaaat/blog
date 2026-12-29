@@ -7,6 +7,7 @@ import {
   FolderOpen,
   HeartPulse,
   Leaf,
+  ListTodo,
   NotebookPen,
   Search,
   ShieldCheck,
@@ -32,6 +33,7 @@ const links = [
 ]
 
 const avatarQuickMenu = [
+  { name: '待办事项', to: { name: 'todo' }, icon: ListTodo },
   { name: '写日记', to: { name: 'diary' }, icon: NotebookPen },
   { name: '个人文件', to: { name: 'files' }, icon: FolderOpen },
   { name: '健康档案', to: { name: 'health' }, icon: HeartPulse },

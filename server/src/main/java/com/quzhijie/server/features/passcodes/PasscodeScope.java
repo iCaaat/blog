@@ -6,7 +6,8 @@ import java.util.Locale;
 
 public enum PasscodeScope {
     DIARY("日记"),
-    HEALTH("健康档案");
+    HEALTH("健康档案"),
+    TODO("待办事项");
 
     private final String displayName;
 

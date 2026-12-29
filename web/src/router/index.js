@@ -33,6 +33,12 @@ const router = createRouter({
       meta: { nav: 'hub', title: '健康档案' },
     },
     {
+      path: '/todo',
+      name: 'todo',
+      component: () => import('../features/todo/TodoView.vue'),
+      meta: { nav: 'hub', title: '待办事项' },
+    },
+    {
       path: '/resources',
       name: 'resources',
       component: () => import('../features/resources/ResourcesView.vue'),

@@ -6,11 +6,12 @@ import 'element-plus/es/components/dialog/style/css'
 import 'element-plus/es/components/message/style/css'
 import 'element-plus/es/components/message-box/style/css'
 import PasscodeDuration from './PasscodeDuration.vue'
-import { listPasscodes, createPasscode, updateValidity, deletePasscode } from './passcodeApi.js'
+import { listPasscodes, createPasscode, updateValidity, deletePasscode, readTodoSyncStatus, rotateTodoSyncToken, revokeTodoSyncToken } from './passcodeApi.js'
 
 const sections = [
   { id: 'diary', label: '日记口令', empty: '尚无阅读口令，访客无法进入日记。' },
   { id: 'health', label: '健康档案口令', empty: '尚无访问口令，访客无法查看健康档案。' },
+  { id: 'todo', label: '待办事项口令', empty: '尚无访问口令，访客无法访问待办事项。' },
 ]
 const scope = ref(sections[0].id)
 const section = computed(() => sections.find(item => item.id === scope.value))
@@ -21,6 +22,10 @@ const editOpen = ref(false)
 const loading = ref(true)
 const saving = ref(false)
 const issue = ref('')
+const todoSync = ref(null)
+const todoSyncBusy = ref(false)
+const issuedToken = ref('')
+const serverOrigin = typeof window !== 'undefined' ? window.location.origin : ''
 const hours = form => form.amount * form.unit
 const valid = form => Number.isInteger(hours(form)) && hours(form) >= 1 && hours(form) <= 8760
 
@@ -43,15 +48,67 @@ async function refresh() {
   }
 }
 
+async function refreshTodoSync() {
+  try {
+    todoSync.value = await readTodoSyncStatus()
+  } catch {
+    todoSync.value = null
+  }
+}
+
+async function rotateSync() {
+  todoSyncBusy.value = true
+  try {
+    const result = await rotateTodoSyncToken()
+    issuedToken.value = result.token
+    await refreshTodoSync()
+    ElMessage.success('已生成新的桌面端同步令牌，请立即复制保存')
+  } catch (error) {
+    ElMessage.error(error.message || '生成同步令牌失败')
+  } finally {
+    todoSyncBusy.value = false
+  }
+}
+
+async function revokeSync() {
+  try {
+    await ElMessageBox.confirm('吊销后，桌面端 Todo.exe 需要重新配置令牌才能继续同步。', '吊销同步令牌', {
+      confirmButtonText: '吊销', cancelButtonText: '取消', type: 'warning',
+    })
+  } catch { return }
+  todoSyncBusy.value = true
+  try {
+    await revokeTodoSyncToken()
+    issuedToken.value = ''
+    await refreshTodoSync()
+    ElMessage.success('已吊销同步令牌')
+  } catch (error) {
+    ElMessage.error(error.message || '吊销失败')
+  } finally {
+    todoSyncBusy.value = false
+  }
+}
+
+async function copyText(text, label) {
+  try {
+    await navigator.clipboard.writeText(text)
+    ElMessage.success(`已复制${label}`)
+  } catch {
+    ElMessage.warning('浏览器不支持自动复制，请手动选择复制')
+  }
+}
+
 async function selectScope(id) {
   if (id === scope.value || loading.value || saving.value || editOpen.value) return
   scope.value = id
   rows.value = []
+  issuedToken.value = ''
   draft.label = ''
   draft.passcode = ''
   draft.amount = 3
   draft.unit = 24
   await refresh()
+  if (id === 'todo') await refreshTodoSync()
 }
 
 async function create() {
@@ -162,6 +219,37 @@ onMounted(refresh)
         </div>
       </li>
     </ul>
+
+    <section v-if="scope === 'todo'" class="sync-card" aria-labelledby="todo-sync-heading">
+      <div class="sync-head">
+        <div>
+          <h2 id="todo-sync-heading">桌面端 Todo 云同步</h2>
+          <p>兼容 Windows 桌面端 <code>Todo.exe</code> 的自托管同步协议 v1，与网页版共用同一份数据与版本号。</p>
+        </div>
+        <div class="sync-actions">
+          <ElButton type="primary" :loading="todoSyncBusy" @click="rotateSync">
+            {{ todoSync?.tokenConfigured ? '轮换同步令牌' : '生成同步令牌' }}
+          </ElButton>
+          <ElButton v-if="todoSync?.tokenConfigured" type="danger" text :disabled="todoSyncBusy" @click="revokeSync">
+            吊销
+          </ElButton>
+        </div>
+      </div>
+      <dl v-if="todoSync" class="sync-meta">
+        <div><dt>服务器地址</dt><dd><code>{{ serverOrigin }}</code></dd></div>
+        <div><dt>用户 ID</dt><dd><code>{{ todoSync.userId }}</code></dd></div>
+        <div><dt>云端版本</dt><dd>v{{ todoSync.version }}（历史快照 {{ todoSync.historyCount }} 份）</dd></div>
+        <div><dt>令牌状态</dt><dd>{{ todoSync.tokenConfigured && todoSync.enabled ? '已启用' : '未配置 / 已吊销' }}</dd></div>
+      </dl>
+      <div v-if="issuedToken" class="token-box" role="status">
+        <p>请立即复制保存（关闭或刷新页面后不再显示明文）：</p>
+        <div class="token-row">
+          <code>{{ issuedToken }}</code>
+          <ElButton size="small" @click="copyText(issuedToken, '同步令牌')">复制令牌</ElButton>
+        </div>
+      </div>
+    </section>
+
     <ElDialog v-model="editOpen" title="调整授权有效期" width="min(420px, calc(100vw - 36px))"
       :close-on-click-modal="!saving">
       <div class="edit-panel">
@@ -198,10 +286,22 @@ header p { margin-top: 10px; }
 .code-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .code-actions .el-button { margin: 0; }
 .edit-panel { display: grid; gap: 12px; }
+.sync-card { margin-top: 28px; padding: 20px; border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface); display: grid; gap: 14px; }
+.sync-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.sync-head h2 { font-size: 18px; }
+.sync-head p { margin-top: 4px; font-size: 13px; color: var(--color-muted); }
+.sync-actions { display: flex; gap: 6px; align-items: center; }
+.sync-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin: 0; font-size: 13px; }
+.sync-meta dt { color: var(--color-muted); font-size: 12px; }
+.sync-meta dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.token-box { padding: 12px; border-radius: 8px; border: 1px solid var(--color-accent); background: var(--color-accent-soft); display: grid; gap: 8px; font-size: 13px; }
+.token-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.token-row code { flex: 1; min-width: 180px; word-break: break-all; }
 @media (max-width: 680px) {
   .create-panel { grid-template-columns: 1fr; padding: 16px; }
   .create-button { width: 100%; min-height: 44px; }
   .code-list li { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
   .code-actions { grid-column: 1 / -1; }
+  .sync-meta { grid-template-columns: 1fr; }
 }
 </style>

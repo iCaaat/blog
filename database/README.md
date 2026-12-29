@@ -59,7 +59,9 @@ SHOW DATABASES;
 | 19 | `tables/ai_settings.sql` | 创建 AI 模型配置表 |
 | 19 | `tables/health_abnormalities.sql` | 创建身体异常及恢复记录表 |
 | 20 | `tables/health_measurements.sql` | 创建健康指标测量记录表 |
-| 21 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
+| 21 | `tables/todo_snapshots.sql` | 创建待办事项数据快照、版本号与同步凭据表 |
+| 22 | `tables/todo_sync_history.sql` | 创建待办事项历史快照表 |
+| 23 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
 
 第 1、2 步由初始化账号执行。后续建表和校验使用 `blog`。为已有库增加文件功能时，按第 5、6 步依次执行。已有文件功能的数据库接入工具收藏时，直接执行第 7 步，需迁入前台示例时执行第 8 步。
 
@@ -184,6 +186,17 @@ mysql --default-character-set=utf8mb4 -u blog -p blog < database/migrations/06_h
 ```
 
 身体异常按正面、背面或全身部位记录名称、说明、可选持续时间（最多 60 字）、发现时间和可选恢复时间。健康指标按测量时间保存身高（cm）、体重（kg）及血压（mmHg），每次可记录一项或多项，血压需要同时录入收缩压和舒张压。所有时间使用录入者选择的当地时间。数据仅通过健康档案口令接口访问，编辑和删除校验记录版本。
+
+## todo_snapshots 与 todo_sync_history 表
+
+启用网页版待办事项与桌面端 `Todo.exe` 云同步协议 v1 前，依次执行两个可重复创建的表脚本：
+
+```sh
+mysql --default-character-set=utf8mb4 -u blog -p blog < database/tables/todo_snapshots.sql
+mysql --default-character-set=utf8mb4 -u blog -p blog < database/tables/todo_sync_history.sql
+```
+
+`todo_snapshots` 保存待办快照（`tasks`、`groups`、`taskPlacement`）、持久化 `server_id`、桌面端同步令牌哈希 `token_hash`、数据结构版本 `schema_version` 与单调递增的 `version`。网页端通过独立 `TODO` 访问口令访问 `/api/todo/snapshot`，桌面端 `Todo.exe` 可直接配置博客地址、用户 ID `default` 及管理后台「口令管理 → 待办事项口令」生成的同步令牌，通过 `GET/PUT /api/v1/users/default/sync` 双向同步。每次写入前都会将上一版本归档至 `todo_sync_history`（每用户保留最近 50 份），写入时校验乐观锁，冲突返回 HTTP 409。
 
 ## posts 表
 
