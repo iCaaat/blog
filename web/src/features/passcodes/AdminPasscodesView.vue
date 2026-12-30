@@ -12,6 +12,7 @@ const sections = [
   { id: 'diary', label: '日记口令', empty: '尚无阅读口令，访客无法进入日记。' },
   { id: 'health', label: '健康档案口令', empty: '尚无访问口令，访客无法查看健康档案。' },
   { id: 'todo', label: '待办事项口令', empty: '尚无访问口令，访客无法访问待办事项。' },
+  { id: 'steam', label: 'Steam 口令', empty: '尚无访问口令，访客无法访问 Steam 游戏库。' },
 ]
 const scope = ref(sections[0].id)
 const section = computed(() => sections.find(item => item.id === scope.value))

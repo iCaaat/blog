@@ -39,6 +39,12 @@ const router = createRouter({
       meta: { nav: 'hub', title: '待办事项' },
     },
     {
+      path: '/steam',
+      name: 'steam',
+      component: () => import('../features/steam/SteamView.vue'),
+      meta: { nav: 'hub', title: 'Steam 游戏库' },
+    },
+    {
       path: '/resources',
       name: 'resources',
       component: () => import('../features/resources/ResourcesView.vue'),
@@ -85,6 +91,12 @@ const router = createRouter({
           name: 'admin-ai',
           component: () => import('../features/ai/AdminAiView.vue'),
           meta: { title: 'AI 配置管理' },
+        },
+        {
+          path: 'steam',
+          name: 'admin-steam',
+          component: () => import('../features/steam/AdminSteamView.vue'),
+          meta: { title: 'Steam 配置' },
         },
         {
           path: 'editor/:id?',

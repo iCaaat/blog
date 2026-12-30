@@ -8,6 +8,7 @@ spring:
       - optional:classpath:application-redis.yaml
       - classpath:application-storage.yaml
       - classpath:application-ai.yaml
+      - classpath:application-steam.yaml
       - optional:file:./server/application-ai-local.yaml
       - optional:file:./application-ai-local.yaml
 

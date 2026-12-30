@@ -12,6 +12,7 @@ const accessMeta = {
   diary: { type: 'key', label: '口令' },
   health: { type: 'key', label: '口令' },
   todo: { type: 'key', label: '口令' },
+  steam: { type: 'key', label: '口令' },
   learning: { type: 'lock', label: '登录' },
   files: { type: 'lock', label: '登录' },
 }

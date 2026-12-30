@@ -1,4 +1,4 @@
-import { BookOpen, Brain, FileText, FolderOpen, HeartPulse, Library, ListTodo, NotebookPen } from '@lucide/vue'
+import { BookOpen, Brain, FileText, FolderOpen, Gamepad2, HeartPulse, Library, ListTodo, NotebookPen } from '@lucide/vue'
 
 const images = `${import.meta.env.BASE_URL}images`
 
@@ -48,6 +48,13 @@ export const moduleGroups = [
         description: '三级待办清单、分组提醒与工作日历，需要访问口令。',
         icon: ListTodo,
         to: { name: 'todo' },
+      },
+      {
+        id: 'steam',
+        name: 'Steam 游戏库',
+        description: '查看账号游戏数据、多区实时查价与关注盯价清单，需要访问口令。',
+        icon: Gamepad2,
+        to: { name: 'steam' },
       },
       {
         id: 'learning',

@@ -1,5 +1,5 @@
 <script setup>
-import { ArrowUpRight, FileText, Folder, HeartPulse, KeyRound, Library, LogOut, NotebookPen, Settings2, SquarePen } from '@lucide/vue'
+import { ArrowUpRight, FileText, Folder, Gamepad2, HeartPulse, KeyRound, Library, LogOut, NotebookPen, Settings2, SquarePen } from '@lucide/vue'
 import { ElMessage } from 'element-plus'
 import 'element-plus/es/components/message/style/css'
 import { RouterLink, RouterView, useRouter } from 'vue-router'
@@ -16,6 +16,7 @@ const links = [
   { label: '健康档案管理', name: 'admin-health', icon: HeartPulse },
   { label: '口令管理', name: 'admin-passcodes', icon: KeyRound },
   { label: 'AI 配置管理', name: 'admin-ai', icon: Settings2 },
+  { label: 'Steam 配置', name: 'admin-steam', icon: Gamepad2 },
   { label: '个人文件', name: 'admin-files', icon: Folder },
   { label: '工具收藏', name: 'admin-resources', icon: Library },
 ]

@@ -61,7 +61,9 @@ SHOW DATABASES;
 | 20 | `tables/health_measurements.sql` | 创建健康指标测量记录表 |
 | 21 | `tables/todo_snapshots.sql` | 创建待办事项数据快照、版本号与同步凭据表 |
 | 22 | `tables/todo_sync_history.sql` | 创建待办事项历史快照表 |
-| 23 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
+| 23 | `tables/steam_settings.sql` | 创建 Steam 账号与查价运行配置表 |
+| 24 | `tables/steam_watchlist.sql` | 创建 Steam 关注游戏与盯价记录表 |
+| 25 | `verify/01_验证项目用户.sql` | 使用 `blog` 验证连接身份和数据库权限 |
 
 第 1、2 步由初始化账号执行。后续建表和校验使用 `blog`。为已有库增加文件功能时，按第 5、6 步依次执行。已有文件功能的数据库接入工具收藏时，直接执行第 7 步，需迁入前台示例时执行第 8 步。
 
@@ -197,6 +199,34 @@ mysql --default-character-set=utf8mb4 -u blog -p blog < database/tables/todo_syn
 ```
 
 `todo_snapshots` 保存待办快照（`tasks`、`groups`、`taskPlacement`）、持久化 `server_id`、桌面端同步令牌哈希 `token_hash`、数据结构版本 `schema_version` 与单调递增的 `version`。网页端通过独立 `TODO` 访问口令访问 `/api/todo/snapshot`，桌面端 `Todo.exe` 可直接配置博客地址、用户 ID `default` 及管理后台「口令管理 → 待办事项口令」生成的同步令牌，通过 `GET/PUT /api/v1/users/default/sync` 双向同步。每次写入前都会将上一版本归档至 `todo_sync_history`（每用户保留最近 50 份），写入时校验乐观锁，冲突返回 HTTP 409。
+
+## steam_settings 与 steam_watchlist 表
+
+已有数据库启用 Steam 游戏库、查价与关注盯价功能前，依次执行两个可重复创建的表脚本：
+
+```sh
+mysql --default-character-set=utf8mb4 -u blog -p blog < database/tables/steam_settings.sql
+mysql --default-character-set=utf8mb4 -u blog -p blog < database/tables/steam_watchlist.sql
+```
+
+- `steam_settings` 为单例配置表（固定 `id = 1`），保存启用状态、64 位 `steam_id`、原始输入 `vanity_input`、AES-256-GCM 加密的 Steam Web API Key 与可选 ITAD API Key、默认区服、可选 HTTP 代理及账号数据快照缓存。前台刷新账号缓存不会递增 `revision`，避免与后台配置编辑产生冲突。
+- `steam_watchlist` 保存关注游戏清单、当前价格/折扣、本站观测最低价（`lowest_cents`）、可选 ITAD 史低价、期望入手价（`target_cents`）及备注。
+- 展示页 `/#/steam` 使用独立的 `STEAM` 访问口令分类（Cookie 为 `blog_steam_access`），请在管理区「口令管理 → Steam 口令」创建口令后访问。管理区 `/#/admin/steam` 仅限管理员角色访问。
+
+相关后端环境变量（均可选，未配置数据库值时作为默认值/回退）：
+
+| 变量 | 用途 | 默认值 |
+| --- | --- | --- |
+| `BLOG_STEAM_CONFIG_MASTER_KEY` | Steam 密钥加密主密钥（32 字节 Base64）；为空时依次从 `BLOG_AI_CONFIG_MASTER_KEY` 或 `BLOG_JWT_SECRET` 派生独立域密钥 | 空 |
+| `BLOG_STEAM_WEB_API_KEY` | Steam Web API Key 回退值 | 空 |
+| `BLOG_STEAM_ID` | 默认 64 位 SteamID 回退值 | 空 |
+| `BLOG_STEAM_ITAD_API_KEY` | 可选 IsThereAnyDeal API Key 回退值（用于查询史低） | 空 |
+| `BLOG_STEAM_DEFAULT_REGION` | 默认查价区服（`CN`/`HK`/`US`/`JP`/`GB`/`DE`） | `CN` |
+| `BLOG_STEAM_PROXY_URL` | 可选 HTTP/HTTPS 代理地址回退值 | 空 |
+| `BLOG_STEAM_ACCOUNT_CACHE_MINUTES` | 账号数据缓存有效期（分钟） | `15` |
+| `BLOG_STEAM_API_BASE_URL` | Steam Web API 基地址 | `https://api.steampowered.com` |
+| `BLOG_STEAM_STORE_BASE_URL` | Steam 商店接口基地址 | `https://store.steampowered.com` |
+| `BLOG_STEAM_ITAD_BASE_URL` | IsThereAnyDeal API 基地址 | `https://api.isthereanydeal.com` |
 
 ## posts 表
 

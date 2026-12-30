@@ -1,0 +1,12 @@
+app:
+  steam:
+    encryption-key: "${BLOG_STEAM_CONFIG_MASTER_KEY:}"
+    web-api-key: "${BLOG_STEAM_WEB_API_KEY:}"
+    steam-id: "${BLOG_STEAM_ID:}"
+    itad-api-key: "${BLOG_STEAM_ITAD_API_KEY:}"
+    default-region: "${BLOG_STEAM_DEFAULT_REGION:CN}"
+    proxy-url: "${BLOG_STEAM_PROXY_URL:}"
+    account-cache-minutes: ${BLOG_STEAM_ACCOUNT_CACHE_MINUTES:15}
+    api-base-url: "${BLOG_STEAM_API_BASE_URL:https://api.steampowered.com}"
+    store-base-url: "${BLOG_STEAM_STORE_BASE_URL:https://store.steampowered.com}"
+    itad-base-url: "${BLOG_STEAM_ITAD_BASE_URL:https://api.isthereanydeal.com}"
