@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -29,12 +30,14 @@ public class SteamService {
     private static final Pattern APP_ID_ONLY = Pattern.compile("^(\\d{1,12})$");
     private static final Pattern STORE_APP_URL = Pattern.compile("store\\.steampowered\\.com/app/(\\d{1,12})", Pattern.CASE_INSENSITIVE);
     private static final Pattern STEAM_URI = Pattern.compile("steam://store/(\\d{1,12})", Pattern.CASE_INSENSITIVE);
+    private static final Duration FEATURED_CACHE_TTL = Duration.ofMinutes(15);
 
     private final SteamSettingsService settingsService;
     private final SteamWatchlistMapper watchlistMapper;
     private final SteamClient client;
     private final ObjectMapper objectMapper;
     private final Duration accountCacheTtl;
+    private final Map<String, CachedFeatured> featuredCache = new ConcurrentHashMap<>();
 
     public SteamService(SteamSettingsService settingsService,
                         SteamWatchlistMapper watchlistMapper,
@@ -177,6 +180,76 @@ public class SteamService {
         }
         return new SteamDtos.GameSearchResult(query, region, cards);
     }
+
+    public SteamDtos.FeaturedCatalog getFeaturedGames(String requestedRegion, boolean forceRefresh) {
+        var config = settingsService.runtimeConfig();
+        String region = SteamDtos.normalizeRegion(requestedRegion, config.defaultRegion());
+        CachedFeatured cached = featuredCache.get(region);
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        boolean fresh = cached != null && Duration.between(cached.fetchedAt(), now).compareTo(FEATURED_CACHE_TTL) < 0;
+
+        CachedFeatured active = cached;
+        if (forceRefresh || !fresh) {
+            try {
+                SteamClient.RawFeaturedCatalog raw = client.fetchFeaturedCategories(region, config.proxyUrl());
+                active = new CachedFeatured(now, raw);
+                featuredCache.put(region, active);
+            } catch (RuntimeException failure) {
+                if (cached == null) throw failure;
+            }
+        }
+
+        Map<Long, Integer> ownedMap = ownedPlaytimeMap(config);
+        Map<Long, SteamDtos.WatchlistRow> watchMap = watchlistByAppId();
+        return new SteamDtos.FeaturedCatalog(
+                region,
+                active.fetchedAt(),
+                mapFeaturedItems(active.raw().topSellers(), region, ownedMap, watchMap),
+                mapFeaturedItems(active.raw().specials(), region, ownedMap, watchMap),
+                mapFeaturedItems(active.raw().newReleases(), region, ownedMap, watchMap)
+        );
+    }
+
+    private List<SteamDtos.GamePriceCard> mapFeaturedItems(List<SteamClient.FeaturedItem> items,
+                                                           String region,
+                                                           Map<Long, Integer> ownedMap,
+                                                           Map<Long, SteamDtos.WatchlistRow> watchMap) {
+        if (items == null || items.isEmpty()) return List.of();
+        List<SteamDtos.GamePriceCard> cards = new ArrayList<>(items.size());
+        for (SteamClient.FeaturedItem item : items) {
+            SteamDtos.PriceSnapshot price = item.price();
+            Integer ownedMin = ownedMap.get(item.appId());
+            SteamDtos.WatchlistRow watched = watchMap.get(item.appId());
+            cards.add(new SteamDtos.GamePriceCard(
+                    item.appId(),
+                    item.name(),
+                    item.headerImage(),
+                    SteamClient.storeUrl(item.appId()),
+                    region,
+                    price != null ? price.currency() : SteamDtos.currencyForRegion(region),
+                    price != null && price.isFree(),
+                    price != null ? price.initialCents() : null,
+                    price != null ? price.finalCents() : null,
+                    price != null ? price.discountPercent() : 0,
+                    price != null ? price.initialFormatted() : "",
+                    price != null ? price.finalFormatted() : "",
+                    null,
+                    "",
+                    item.discountLabel(),
+                    item.platforms(),
+                    "",
+                    null,
+                    ownedMin != null,
+                    ownedMin,
+                    watched != null,
+                    watched != null ? watched.lowestCents() : null,
+                    watched != null ? watched.targetCents() : null
+            ));
+        }
+        return cards;
+    }
+
+    private record CachedFeatured(Instant fetchedAt, SteamClient.RawFeaturedCatalog raw) {}
 
     public SteamDtos.GamePriceCard getAppDetail(long appId, String requestedRegion) {
         if (appId <= 0) {

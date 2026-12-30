@@ -109,6 +109,11 @@ public final class SteamDtos {
 
     public record GameSearchResult(String query, String region, List<GamePriceCard> items) {}
 
+    public record FeaturedCatalog(String region, Instant fetchedAt,
+                                  List<GamePriceCard> topSellers,
+                                  List<GamePriceCard> specials,
+                                  List<GamePriceCard> newReleases) {}
+
     public record GamePriceCard(long appId, String name, String headerImage, String storeUrl,
                                 String region, String currency, boolean isFree,
                                 Integer initialCents, Integer finalCents, int discountPercent,

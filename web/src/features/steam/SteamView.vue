@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import {
+  ArrowLeft,
   ArrowUpRight,
   Clock,
   ExternalLink,
@@ -26,6 +27,7 @@ import {
   listSteamWatchlist,
   readSteamAccount,
   readSteamAppDetail,
+  readSteamFeatured,
   refreshSteamAccount,
   refreshSteamWatchlist,
   removeSteamWatchlist,
@@ -67,6 +69,19 @@ const searching = ref(false)
 const searchError = ref('')
 const searchResults = ref([])
 const hasSearched = ref(false)
+
+// Featured catalog state
+const featured = ref(null)
+const featuredTab = ref('topSellers')
+const featuredLoading = ref(false)
+const featuredError = ref('')
+
+const activeCatalogGames = computed(() => {
+  if (hasSearched.value) return searchResults.value
+  const catalog = featured.value
+  if (!catalog) return []
+  return Array.isArray(catalog[featuredTab.value]) ? catalog[featuredTab.value] : []
+})
 
 // Watchlist state
 const watchlist = ref([])
@@ -128,6 +143,7 @@ async function loadInitial() {
     if (acc?.profile && !acc.recentGames?.length && acc.topGames?.length) {
       gameTab.value = 'top'
     }
+    loadFeatured('', false)
   } catch (error) {
     if (error?.status === 401) {
       locked.value = true
@@ -177,9 +193,44 @@ async function handleRefreshAccount() {
   }
 }
 
+async function loadFeatured(region = searchRegion.value, forceRefresh = false) {
+  featuredLoading.value = true
+  featuredError.value = ''
+  try {
+    const res = await readSteamFeatured(region, forceRefresh)
+    featured.value = res
+    if (!hasSearched.value && res?.region) {
+      searchRegion.value = res.region
+    }
+  } catch (error) {
+    if (error?.status === 401) {
+      locked.value = true
+      authorized.value = false
+      return
+    }
+    featuredError.value = error?.message || '热门榜单加载失败，请稍后重试'
+  } finally {
+    featuredLoading.value = false
+  }
+}
+
+function resetToFeatured() {
+  searchQuery.value = ''
+  hasSearched.value = false
+  searchResults.value = []
+  searchError.value = ''
+  if (featured.value?.region !== searchRegion.value) {
+    loadFeatured(searchRegion.value, false)
+  }
+}
+
 async function handleSearch() {
   const q = searchQuery.value.trim()
-  if (!q || searching.value) return
+  if (!q) {
+    resetToFeatured()
+    return
+  }
+  if (searching.value) return
   searching.value = true
   searchError.value = ''
   hasSearched.value = true
@@ -205,6 +256,8 @@ async function switchSearchRegion(code) {
   searchRegion.value = code
   if (hasSearched.value && searchQuery.value.trim()) {
     await handleSearch()
+  } else {
+    await loadFeatured(code, false)
   }
 }
 
@@ -631,6 +684,7 @@ onMounted(loadInitial)
             clearable
             placeholder="输入中英文游戏名、AppID（如 1245620）或 Steam 商店链接…"
             :disabled="searching"
+            @clear="resetToFeatured"
           >
             <template #prefix><Search :size="15" aria-hidden="true" /></template>
           </ElInput>
@@ -639,13 +693,62 @@ onMounted(loadInitial)
           </ElButton>
         </form>
 
-        <p v-if="searchError" class="warn-banner error" role="alert">{{ searchError }}</p>
+        <div v-if="hasSearched" class="catalog-bar">
+          <span class="muted-meta">
+            {{ searching ? '正在查价…' : `查价结果 · 共 ${searchResults.length} 款` }}
+          </span>
+          <button type="button" class="back-featured-btn" @click="resetToFeatured">
+            <ArrowLeft :size="13" aria-hidden="true" />
+            <span>返回热门榜单</span>
+          </button>
+        </div>
+        <div v-else class="catalog-bar">
+          <div class="tab-bar" role="tablist" aria-label="热门游戏榜单">
+            <button
+              v-for="tab in [
+                { id: 'topSellers', label: '热销榜' },
+                { id: 'specials', label: '特惠精选' },
+                { id: 'newReleases', label: '热门新品' },
+              ]"
+              :key="tab.id"
+              type="button"
+              role="tab"
+              :aria-selected="featuredTab === tab.id"
+              class="pill-tab"
+              :class="{ active: featuredTab === tab.id }"
+              @click="featuredTab = tab.id"
+            >
+              {{ tab.label }}
+            </button>
+          </div>
+          <div class="section-tools">
+            <span v-if="featured?.fetchedAt" class="muted-meta">
+              {{ regionLabel(featured.region) }} · 更新于 {{ formatDateTimeShort(featured.fetchedAt) }}
+            </span>
+            <ElButton size="small" :loading="featuredLoading" @click="loadFeatured(searchRegion, true)">
+              <RefreshCw :size="13" :class="{ spinning: featuredLoading }" aria-hidden="true" />
+              <span>刷新榜单</span>
+            </ElButton>
+          </div>
+        </div>
+
+        <p v-if="hasSearched && searchError" class="warn-banner error" role="alert">{{ searchError }}</p>
         <p v-else-if="hasSearched && !searching && !searchResults.length" class="empty-tip">
           未找到匹配的游戏，可尝试英文原名或直接粘贴 Steam 商店链接。
         </p>
+        <p v-else-if="!hasSearched && featuredError" class="warn-banner error" role="alert">
+          {{ featuredError }}
+          <ElButton text size="small" @click="loadFeatured(searchRegion, true)">重试</ElButton>
+        </p>
+        <p v-else-if="!hasSearched && featuredLoading && !activeCatalogGames.length" class="empty-tip" role="status">
+          正在拉取 {{ regionLabel(searchRegion) }} 热门游戏与实时价格…
+        </p>
+        <p v-else-if="!hasSearched && !featuredLoading && !activeCatalogGames.length" class="empty-tip">
+          当前榜单暂无可展示的游戏，可点击「刷新榜单」重试或直接搜索查价。
+        </p>
 
-        <div v-if="searchResults.length" class="price-grid">
-          <article v-for="game in searchResults" :key="`${game.appId}-${game.region}`" class="game-card">
+        <div v-if="activeCatalogGames.length" class="price-grid">
+          <article v-for="game in activeCatalogGames" :key="`${hasSearched ? 's' : featuredTab}-${game.appId}-${game.region}`" class="game-card">
             <img :src="game.headerImage" :alt="game.name" class="game-cover" loading="lazy" />
             <div class="game-body">
               <div class="game-title-row">
@@ -1140,6 +1243,27 @@ onMounted(loadInitial)
 
 .search-bar { display: flex; gap: 10px; }
 .search-bar .el-input { flex: 1; }
+.catalog-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.back-featured-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-accent);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.back-featured-btn:hover { background: var(--color-accent-soft); border-color: var(--color-accent); }
 .empty-tip { color: var(--color-muted); font-size: 13.5px; padding: 16px 0 6px; }
 
 .price-grid,

@@ -43,6 +43,12 @@ public class SteamController {
         return steam.searchGames(query, region);
     }
 
+    @GetMapping("/featured")
+    public SteamDtos.FeaturedCatalog featured(@RequestParam(name = "region", required = false) String region,
+                                              @RequestParam(name = "refresh", defaultValue = "false") boolean refresh) {
+        return steam.getFeaturedGames(region, refresh);
+    }
+
     @GetMapping("/apps/{appId}")
     public SteamDtos.GamePriceCard appDetail(@PathVariable long appId,
                                              @RequestParam(name = "region", required = false) String region) {

@@ -91,6 +91,28 @@ class SteamFlowTest {
                       "price":{"currency":"CNY","initial":29800,"final":%d}
                     }]}
                     """.formatted(ELDE_FINAL_CENTS.get())));
+            server.createContext("/api/featuredcategories", ex -> reply(ex, """
+                    {
+                      "top_sellers":{"items":[
+                        {"id":1245620,"type":0,"name":"Elden Ring","discounted":true,"discount_percent":35,
+                         "original_price":29800,"final_price":19370,"currency":"CNY",
+                         "windows_available":true,"mac_available":false,"linux_available":false,
+                         "header_image":"https://img.example/elden.jpg","discount_expiration":4102444800},
+                        {"id":1245620,"type":0,"name":"Elden Ring Duplicate","discounted":true,"discount_percent":35,
+                         "original_price":29800,"final_price":19370,"currency":"CNY"},
+                        {"id":999999,"type":1,"name":"Bundle Package","discounted":true,"discount_percent":50,
+                         "original_price":50000,"final_price":25000,"currency":"CNY"},
+                        {"id":570,"type":0,"name":"Dota 2","discounted":false,"discount_percent":0,
+                         "original_price":null,"final_price":0,"currency":"CNY",
+                         "windows_available":true,"mac_available":true,"linux_available":true}
+                      ]},
+                      "specials":{"items":[
+                        {"id":1245620,"type":0,"name":"Elden Ring","discounted":true,"discount_percent":35,
+                         "original_price":29800,"final_price":19370,"currency":"CNY"}
+                      ]},
+                      "new_releases":{"items":[]}
+                    }
+                    """));
             server.createContext("/api/appdetails", ex -> {
                 String query = ex.getRequestURI().getRawQuery();
                 if (query != null && query.contains("filters=price_overview")) {
@@ -210,6 +232,7 @@ class SteamFlowTest {
 
         // 2. Passcode isolation
         mvc.perform(get("/api/steam/account")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/steam/featured")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/steam/watchlist")).andExpect(status().isUnauthorized());
 
         mvc.perform(post("/api/admin/passcodes/diary").with(admin).contentType(MediaType.APPLICATION_JSON)
@@ -258,7 +281,19 @@ class SteamFlowTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.revision").value(1));
 
-        // 5. Search & store URL lookup linked with owned playtime
+        // 5. Featured catalog deduplication, bundle filtering, free game & owned linkage
+        mvc.perform(get("/api/steam/featured").cookie(steamCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.region").value("CN"))
+                .andExpect(jsonPath("$.topSellers.length()").value(2))
+                .andExpect(jsonPath("$.topSellers[0].appId").value(1245620))
+                .andExpect(jsonPath("$.topSellers[0].owned").value(true))
+                .andExpect(jsonPath("$.topSellers[0].ownedPlaytimeMinutes").value(1200))
+                .andExpect(jsonPath("$.topSellers[1].appId").value(570))
+                .andExpect(jsonPath("$.topSellers[1].isFree").value(true))
+                .andExpect(jsonPath("$.specials.length()").value(1));
+
+        // 6. Search & store URL lookup linked with owned playtime
         mvc.perform(get("/api/steam/search").param("q", "Elden Ring").cookie(steamCookie))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].appId").value(1245620))

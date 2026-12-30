@@ -29,6 +29,8 @@ import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -44,7 +46,10 @@ public class SteamClient {
     private static final Logger log = LoggerFactory.getLogger(SteamClient.class);
     private static final int MAX_BODY_BYTES = 8 * 1024 * 1024;
     private static final int BATCH_SIZE = 25;
+    private static final int MAX_FEATURED_ITEMS = 12;
     private static final int MAX_ITAD_CACHE = 2000;
+    private static final ZoneId SHANGHAI_ZONE = ZoneId.of("Asia/Shanghai");
+    private static final DateTimeFormatter DISCOUNT_DATE_FORMAT = DateTimeFormatter.ofPattern("MM-dd");
     private static final Timeout CONNECT_TIMEOUT = Timeout.ofSeconds(6);
     private static final Timeout RESPONSE_TIMEOUT = Timeout.ofSeconds(10);
     private static final String USER_AGENT = "BlogSteamCompanion/1.0";
@@ -239,6 +244,83 @@ public class SteamClient {
                         SteamDtos.formatCents(finalCents, currency));
             }
             result.add(new SearchHit(appId, name, tinyImage, price));
+        }
+        return result;
+    }
+
+    public RawFeaturedCatalog fetchFeaturedCategories(String region, String proxyUrl) {
+        String url = storeBaseUrl + "/api/featuredcategories?cc=" + enc(region) + "&l=schinese";
+        JsonNode root = getJson(url, true, proxyUrl);
+        return new RawFeaturedCatalog(
+                parseFeaturedItems(root.path("top_sellers").path("items"), region),
+                parseFeaturedItems(root.path("specials").path("items"), region),
+                parseFeaturedItems(root.path("new_releases").path("items"), region)
+        );
+    }
+
+    private List<FeaturedItem> parseFeaturedItems(JsonNode itemsNode, String region) {
+        if (!itemsNode.isArray()) return List.of();
+        List<FeaturedItem> result = new ArrayList<>();
+        Set<Long> seen = new LinkedHashSet<>();
+        long nowEpoch = Instant.now().getEpochSecond();
+        String defaultCurrency = SteamDtos.currencyForRegion(region);
+
+        for (JsonNode node : itemsNode) {
+            if (result.size() >= MAX_FEATURED_ITEMS) break;
+            if (node.path("type").asInt(-1) != 0) continue;
+            long appId = node.path("id").asLong(0);
+            if (appId <= 0 || !seen.add(appId)) continue;
+
+            String name = node.path("name").asText("App " + appId);
+            String headerImage = firstNonEmpty(
+                    node.path("header_image").asText(""),
+                    node.path("large_capsule_image").asText(""),
+                    headerImageUrl(appId));
+
+            List<String> platforms = new ArrayList<>();
+            JsonNode platObj = node.path("platforms");
+            if (node.path("windows_available").asBoolean(false) || platObj.path("windows").asBoolean(false)) {
+                platforms.add("Windows");
+            }
+            if (node.path("mac_available").asBoolean(false) || platObj.path("mac").asBoolean(false)) {
+                platforms.add("macOS");
+            }
+            if (node.path("linux_available").asBoolean(false) || platObj.path("linux").asBoolean(false)) {
+                platforms.add("Linux");
+            }
+
+            String currency = firstNonEmpty(node.path("currency").asText(""), defaultCurrency);
+            int discount = Math.max(0, node.path("discount_percent").asInt(0));
+            JsonNode originalNode = node.path("original_price");
+            JsonNode finalNode = node.path("final_price");
+            Integer originalPrice = originalNode.isNumber() ? originalNode.asInt() : null;
+            int finalPrice = finalNode.isNumber() ? Math.max(0, finalNode.asInt()) : 0;
+
+            SteamDtos.PriceSnapshot price;
+            if (finalPrice == 0 && (originalPrice == null || originalPrice == 0) && discount == 0) {
+                price = new SteamDtos.PriceSnapshot(true, currency, true, 0, 0, 0, "免费", "免费开玩");
+            } else {
+                int initialCents = originalPrice != null && originalPrice >= 0 ? originalPrice : finalPrice;
+                price = new SteamDtos.PriceSnapshot(
+                        true,
+                        currency,
+                        false,
+                        initialCents,
+                        finalPrice,
+                        discount,
+                        SteamDtos.formatCents(initialCents, currency),
+                        SteamDtos.formatCents(finalPrice, currency)
+                );
+            }
+
+            String discountLabel = "";
+            long expEpoch = node.path("discount_expiration").asLong(0);
+            if (discount > 0 && expEpoch > nowEpoch) {
+                discountLabel = "优惠至 " + DISCOUNT_DATE_FORMAT.format(
+                        Instant.ofEpochSecond(expEpoch).atZone(SHANGHAI_ZONE));
+            }
+
+            result.add(new FeaturedItem(appId, name, headerImage, price, platforms, discountLabel));
         }
         return result;
     }
@@ -586,4 +668,12 @@ public class SteamClient {
     public record AppDetail(long appId, String name, String headerImage, boolean isFree,
                             SteamDtos.PriceSnapshot price, String releaseDate,
                             List<String> platforms, String shortDescription, Integer metacriticScore) {}
+
+    public record FeaturedItem(long appId, String name, String headerImage,
+                               SteamDtos.PriceSnapshot price, List<String> platforms,
+                               String discountLabel) {}
+
+    public record RawFeaturedCatalog(List<FeaturedItem> topSellers,
+                                     List<FeaturedItem> specials,
+                                     List<FeaturedItem> newReleases) {}
 }

@@ -29,6 +29,17 @@ export const searchSteamGames = (query, region, signal) => {
   })
 }
 
+export const readSteamFeatured = (region, refresh = false, signal) => {
+  const params = new URLSearchParams()
+  if (region) params.set('region', region)
+  if (refresh) params.set('refresh', 'true')
+  const suffix = params.toString() ? `?${params.toString()}` : ''
+  return request(`/steam/featured${suffix}`, {
+    signal,
+    cache: 'no-store',
+  })
+}
+
 export const readSteamAppDetail = (appId, region, signal) => {
   const params = new URLSearchParams()
   if (region) params.set('region', region)
